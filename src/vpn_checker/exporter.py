@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import logging
 import time
@@ -200,6 +201,99 @@ def _happ_header(title: str, update_interval_hours: int) -> list[str]:
     ]
 
 
+# Well-known public decoy SNIs legitimately reused by unrelated independent servers
+COMMON_DECOY_SNI_DOMAINS = {
+    "apple.com",
+    "icloud.com",
+    "microsoft.com",
+    "amazon.com",
+    "samsung.com",
+    "bing.com",
+    "amd.com",
+    "nvidia.com",
+    "yahoo.com",
+    "sony.ee",
+    "yandex.ru",
+    "yandex.net",
+    "vk.com",
+    "vk-portal.net",
+    "vkvideo.ru",
+    "hhcdn.ru",
+    "max.ru",
+    "ozon.ru",
+    "wb.ru",
+    "wildberries.ru",
+    "sberbank.ru",
+    "gosuslugi.ru",
+    "mail.ru",
+    "avito.ru",
+    "tbank.ru",
+    "mts.ru",
+    "rt.ru",
+}
+
+
+def _base_domain(name: str) -> str:
+    h = (name or "").strip().lower().strip("[]").rstrip(".")
+    if not h or "." not in h:
+        return h
+    try:
+        ipaddress.ip_address(h)
+        return ""
+    except ValueError:
+        parts = h.split(".")
+        return ".".join(parts[-2:]) if len(parts) >= 2 else h
+
+
+def _subnet_key(host: str) -> str:
+    h = (host or "").strip().lower().strip("[]")
+    try:
+        ip = ipaddress.ip_address(h)
+        if ip.version == 4:
+            net = ipaddress.ip_network(f"{ip}/24", strict=False)
+            return str(net)
+        net = ipaddress.ip_network(f"{ip}/48", strict=False)
+        return str(net)
+    except ValueError:
+        return _base_domain(h) or h
+
+
+def _farm_sni_key(sni: str) -> str:
+    dom = _base_domain(sni)
+    if not dom or dom in COMMON_DECOY_SNI_DOMAINS:
+        return ""
+    return dom
+
+
+def _diversify_pool(
+    pool: list[CheckResult],
+    limit: int,
+    max_per_subnet: int,
+    max_per_farm_sni: int = 0,
+) -> list[CheckResult]:
+    """Limit clones from the same /24 IP subnet or VPN farm SNI domain."""
+    if max_per_subnet <= 0 and max_per_farm_sni <= 0:
+        return pool[:limit]
+    out: list[CheckResult] = []
+    sub_cnt: Counter[str] = Counter()
+    sni_cnt: Counter[str] = Counter()
+    for res in pool:
+        if len(out) >= limit:
+            break
+        sk = _subnet_key(res.node.host)
+        fk = _farm_sni_key(res.node.sni)
+        if max_per_subnet > 0 and sk and sub_cnt[sk] >= max_per_subnet:
+            continue
+        if max_per_farm_sni > 0 and fk and sni_cnt[fk] >= max_per_farm_sni:
+            continue
+        if sk:
+            sub_cnt[sk] += 1
+        if fk:
+            sni_cnt[fk] += 1
+        out.append(res)
+    return out
+
+
 def _write_subscription(
     path: Path,
     title: str,
@@ -302,6 +396,9 @@ def export_all(
     cat_limit = int(exp_cfg.get("category_limit", 120))
     country_limit = int(exp_cfg.get("country_limit", 100))
     country_min = int(exp_cfg.get("country_min_nodes", 3))
+    max_sub_all = int(exp_cfg.get("max_per_subnet_all", 1))
+    max_sub_cat = int(exp_cfg.get("max_per_subnet_category", 2))
+    max_farm_all = int(exp_cfg.get("max_per_farm_sni_all", 2))
     universal_req = list(
         exp_cfg.get(
             "universal_required_services",
@@ -361,8 +458,10 @@ def export_all(
     for cc in by_country:
         by_country[cc].sort(key=_sort_key_default)
 
-    # 2. Build all.txt (Variant B: deduplicated quotas with short category prefixes)
+    # 2. Build all.txt (Variant B: deduplicated quotas with /24 subnet & farm-SNI diversity)
     used_fps: set[str] = set()
+    all_sub_cnt: Counter[str] = Counter()
+    all_sni_cnt: Counter[str] = Counter()
     all_lines: list[str] = []
     all_section_counts: dict[str, int] = {}
 
@@ -373,7 +472,17 @@ def export_all(
                 break
             if res.node.fingerprint in used_fps:
                 continue
+            sk = _subnet_key(res.node.host)
+            fk = _farm_sni_key(res.node.sni)
+            if max_sub_all > 0 and sk and all_sub_cnt[sk] >= max_sub_all:
+                continue
+            if max_farm_all > 0 and fk and all_sni_cnt[fk] >= max_farm_all:
+                continue
             used_fps.add(res.node.fingerprint)
+            if sk:
+                all_sub_cnt[sk] += 1
+            if fk:
+                all_sni_cnt[fk] += 1
             label = format_node_label(res, prefix=prefix)
             all_lines.append(attach_label_to_uri(res.node, label))
             taken += 1
@@ -390,36 +499,43 @@ def export_all(
         cc_u = cc.upper()
         _take(by_country.get(cc_u, []), int(q_lim), cc_u)
 
+    # Diversify category files so one /24 farm can't dominate a subscription
+    uni_out = _diversify_pool(universal_pool, cat_limit, max_sub_cat, max_farm_all * 2)
+    yt_out = _diversify_pool(youtube_pool, cat_limit, max_sub_cat, max_farm_all * 2)
+    ai_out = _diversify_pool(ai_pool, cat_limit, max_sub_cat, max_farm_all * 2)
+    soc_out = _diversify_pool(socials_pool, cat_limit, max_sub_cat, max_farm_all * 2)
+    wl_out = _diversify_pool(whitelist_pool, cat_limit, max_sub_cat, max_farm_all * 2)
+
     # Write main subscriptions
     _write_subscription(out_dir / "all.txt", "VPN Checker • Всё сразу", all_lines, update_hours)
     _write_subscription(
         out_dir / "universal.txt",
         "VPN Checker • Универсал",
-        [attach_label_to_uri(r.node, format_node_label(r)) for r in universal_pool[:cat_limit]],
+        [attach_label_to_uri(r.node, format_node_label(r)) for r in uni_out],
         update_hours,
     )
     _write_subscription(
         out_dir / "youtube.txt",
         "VPN Checker • YouTube",
-        [attach_label_to_uri(r.node, format_node_label(r)) for r in youtube_pool[:cat_limit]],
+        [attach_label_to_uri(r.node, format_node_label(r)) for r in yt_out],
         update_hours,
     )
     _write_subscription(
         out_dir / "ai.txt",
         "VPN Checker • Нейросети (AI)",
-        [attach_label_to_uri(r.node, format_node_label(r)) for r in ai_pool[:cat_limit]],
+        [attach_label_to_uri(r.node, format_node_label(r)) for r in ai_out],
         update_hours,
     )
     _write_subscription(
         out_dir / "socials.txt",
         "VPN Checker • Соцсети",
-        [attach_label_to_uri(r.node, format_node_label(r)) for r in socials_pool[:cat_limit]],
+        [attach_label_to_uri(r.node, format_node_label(r)) for r in soc_out],
         update_hours,
     )
     _write_subscription(
         out_dir / "whitelist.txt",
         "VPN Checker • Белые списки",
-        [attach_label_to_uri(r.node, format_node_label(r, prefix="WL")) for r in whitelist_pool[:cat_limit]],
+        [attach_label_to_uri(r.node, format_node_label(r, prefix="WL")) for r in wl_out],
         update_hours,
     )
 
@@ -455,7 +571,7 @@ def export_all(
     for cc, pool in sorted(by_country.items(), key=lambda kv: -len(kv[1])):
         if len(pool) < country_min:
             continue
-        selected = pool[:country_limit]
+        selected = _diversify_pool(pool, country_limit, max_sub_cat, max_farm_all * 2)
         cname = COUNTRY_NAMES_RU.get(cc, cc)
         _write_subscription(
             countries_dir / f"{cc.lower()}.txt",
@@ -487,11 +603,11 @@ def export_all(
         "categories": {
             "all_mix": len(all_lines),
             "all_sections": all_section_counts,
-            "universal": len(universal_pool),
-            "youtube": len(youtube_pool),
-            "ai": len(ai_pool),
-            "socials": len(socials_pool),
-            "whitelist_verified": len(whitelist_pool),
+            "universal": len(uni_out),
+            "youtube": len(yt_out),
+            "ai": len(ai_out),
+            "socials": len(soc_out),
+            "whitelist_verified": len(wl_out),
             "whitelist_unverified": unverified_wl_count,
         },
         "services": service_counts,

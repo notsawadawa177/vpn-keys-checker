@@ -62,6 +62,11 @@ export:
   category_limit: 120
   country_limit: 100
 
+  # Анти-клон дедупликация по /24 подсети и домену фермы (чтобы бан одной фермы не клал весь список)
+  max_per_subnet_all: 1
+  max_per_subnet_category: 2
+  max_per_farm_sni_all: 2
+
   # Минимальное число живых нод в стране, чтобы создать отдельный файл countries/<cc>.txt
   country_min_nodes: 1
 
