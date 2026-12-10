@@ -9,6 +9,16 @@ protocols:
     - vmess
   # Запрещаем небезопасные транспорты без TLS/Reality (security=none / пустой)
   require_tls_or_reality: true
+  # Токсичные/заблокированные на ТСПУ РФ SNI (Cloudflare ECH, палевные домены и т.д.)
+  blocked_sni:
+    - cloudflare.com
+    - fuck.rkn
+    - openwrt.lan
+    - dl.google.com
+    - youtube.com
+    - instagram.com
+    - discord.com
+    - facebook.com
 
 # Лимиты и производительность
 checker:

@@ -18,6 +18,7 @@ class ProxyNode:
     sni: str = ""
     params: dict[str, Any] = field(default_factory=dict)
     sources: set[str] = field(default_factory=set)
+    source_priority: int = 2  # 1 = RU/TSPU-verified sources, 2 = global/TG sources
     is_whitelist_source: bool = False
     is_whitelist_heuristic: bool = False
     from_cache: bool = False
@@ -55,19 +56,23 @@ class ProxyNode:
 
     @property
     def dpi_rank(self) -> int:
-        """Lower is better for DPI resistance."""
+        """Lower is better for DPI resistance & universal Happ compatibility."""
+        if self.protocol == "vless" and self.security == "reality" and self.transport in ("tcp", "raw"):
+            return 0
+        if self.protocol == "vless" and self.security == "reality" and self.transport == "xhttp":
+            return 1
         if self.protocol == "vless" and self.security == "reality":
-            return 0 if self.transport in ("tcp", "raw", "xhttp") else 1
-        if self.protocol == "vless" and self.transport == "xhttp":
             return 2
         if self.protocol == "hysteria2":
             return 3
-        if self.protocol == "trojan" and self.security in ("reality", "tls"):
+        if self.protocol == "vless" and self.transport == "xhttp":
             return 4
-        if self.protocol == "vless" and self.security == "tls":
+        if self.protocol == "trojan" and self.security in ("reality", "tls"):
             return 5
-        if self.protocol == "vmess" and self.security == "tls":
+        if self.protocol == "vless" and self.security == "tls":
             return 6
+        if self.protocol == "vmess" and self.security == "tls":
+            return 7
         return 10
 
 

@@ -1,185 +1,206 @@
 # Источники VPN-конфигов
-# Разделены на обычные (general) и источники белых списков (whitelist).
-# Типы источников:
-#   - github_raw: прямой URL (raw текст или Base64-подписка)
-#   - telegram: публичный канал Telegram (парсится через https://t.me/s/<channel>)
+# priority: 1 — проверенные для РФ/ТСПУ сборники (идут первыми в проверку и в топ подписок)
+# priority: 2 — глобальные/Telegram-источники (добор и разнообразие протоколов/стран)
 
 general:
-  # --- Проверенные GitHub-подписки (РФ-обход, микс и по протоколам) ---
+  # --- Priority 1: РФ-ориентированные и проверенные под ТСПУ сборники ---
   - name: igareck_vless_rus
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS.txt
 
   - name: igareck_vless_mobile
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS_mobile.txt
 
   - name: wlunlocker_blacklist
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/wlunlocker/vpn-configs/main/blacklist_all.txt
+
+  - name: aviamasters_verified
+    type: github_raw
+    priority: 1
+    url: https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/verified_configs.txt
+
+  - name: rabbitproxy_lite
+    type: github_raw
+    priority: 1
+    url: https://raw.githubusercontent.com/MrRabbitson/RabbitProxyZ-proxy-list/main/lite.txt
 
   - name: subzio_hysteria2
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/Subzio/subzio/main/HYSTERIA2.txt
 
   - name: subzio_trojan
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/Subzio/subzio/main/TROJAN.txt
 
   - name: subzio_xhttp
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/Subzio/subzio/main/XHTTP.txt
 
   - name: subzio_common
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/Subzio/subzio/main/WHITE_LIST_PROXY_COLLECTION.txt
-
-  - name: rabbitproxy_lite
-    type: github_raw
-    url: https://raw.githubusercontent.com/MrRabbitson/RabbitProxyZ-proxy-list/main/lite.txt
-
-  - name: aviamasters_verified
-    type: github_raw
-    url: https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/verified_configs.txt
-
-  - name: barryfar_v2ray
-    type: github_raw
-    url: https://raw.githubusercontent.com/barry-far/V2ray-Config/main/All_Configs_Sub.txt
-
-  - name: matin_super
-    type: github_raw
-    url: https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt
-
-  - name: matin_hy2
-    type: github_raw
-    url: https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/hysteria2.txt
-
-  - name: matin_trojan
-    type: github_raw
-    url: https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/trojan.txt
-
-  - name: matin_vmess
-    type: github_raw
-    url: https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/vmess.txt
-
-  - name: radikal_top100
-    type: github_raw
-    url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt
-
-  - name: radikal_all
-    type: github_raw
-    url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/all/configs.txt
-
-  - name: alirewa_sub1
-    type: github_raw
-    url: https://raw.githubusercontent.com/Alirewa/V2ray-Configs/main/sub1.txt
-
-  - name: alirewa_cfg
-    type: github_raw
-    url: https://raw.githubusercontent.com/Alirewa/V2ray-Configs/main/config.txt
-
-  - name: au1rxx_v2ray
-    type: github_raw
-    url: https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/v2ray-base64.txt
-
-  - name: mahdibland_merge
-    type: github_raw
-    url: https://raw.githubusercontent.com/mahdibland/SSAggregator/master/sub/sub_merge.txt
-
-  - name: freenodess_v2ray
-    type: github_raw
-    url: https://raw.githubusercontent.com/freenodess/freenodess/main/output/v2ray-base64.txt
 
   - name: kort_vless
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/output/vless.txt
 
   - name: kort_clean_trojan
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/trojan.txt
 
-  - name: leon406_vless
+  # --- Priority 2: Глобальные подборки и протокольные фиды ---
+  - name: matin_super
     type: github_raw
-    url: https://raw.githubusercontent.com/Leon406/SubCrawler/master/sub/share/vless
+    priority: 2
+    url: https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt
+
+  - name: matin_hy2
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/hysteria2.txt
+
+  - name: matin_trojan
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/trojan.txt
+
+  - name: matin_vmess
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/vmess.txt
+
+  - name: radikal_top100
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt
+
+  - name: alirewa_sub1
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/Alirewa/V2ray-Configs/main/sub1.txt
+
+  - name: au1rxx_v2ray
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/v2ray-base64.txt
+
+  - name: freenodess_v2ray
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/freenodess/freenodess/main/output/v2ray-base64.txt
+
+  - name: barryfar_v2ray
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/barry-far/V2ray-Config/main/All_Configs_Sub.txt
 
   # --- Публичные Telegram-каналы (веб-превью t.me/s/<channel>) ---
   - name: tg_raydikalx
     type: telegram
+    priority: 2
     channel: Raydikalx
     pages: 2
 
   - name: tg_v2rayrootfree
     type: telegram
+    priority: 2
     channel: V2RayRootFree
     pages: 2
 
   - name: tg_abc_vpn_configs
     type: telegram
+    priority: 2
     channel: abc_vpn_configs
     pages: 2
 
   - name: tg_v2ray_free_conf
     type: telegram
+    priority: 2
     channel: v2ray_free_conf
     pages: 2
 
   - name: tg_proxy_sh
     type: telegram
+    priority: 2
     channel: proxy_sh
     pages: 2
 
   - name: tg_v2rayng_matsuri
     type: telegram
+    priority: 2
     channel: v2rayNG_Matsuri
     pages: 2
 
   - name: tg_vpn_tehran
     type: telegram
+    priority: 2
     channel: vpn_tehran
     pages: 2
 
 whitelist:
-  # --- Специализированные источники обхода «Белых списков» ---
+  # --- Priority 1: Специализированные источники обхода «Белых списков» РФ ---
   - name: igareck_white_cidr_checked
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/WHITE-CIDR-RU-checked.txt
 
   - name: igareck_white_cidr_all
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/WHITE-CIDR-RU-all.txt
 
   - name: igareck_white_mobile
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/Vless-Reality-White-Lists-Rus-Mobile.txt
 
   - name: zieng2_wl
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/zieng2/wl/main/vless_universal.txt
 
   - name: wlunlocker_whitelist
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/wlunlocker/vpn-configs/main/whitelist_all.txt
 
   - name: rabbitproxy_whitelist
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/MrRabbitson/RabbitProxyZ-proxy-list/main/whitelists.txt
 
   - name: byewhitelists2
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/ByeWhiteLists/ByeWhiteLists2/main/ByeWhiteLists2.txt
 
   - name: aviamasters_ru
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/ru_configs.txt
 
   - name: rjsxrd_bypass_all
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-all.txt
 
   - name: vsvavan2_rkn
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/vsvavan2/vpn-config-rkn/main/output/all_working_keys.txt
 
   - name: void_bypass
     type: github_raw
+    priority: 1
     url: https://raw.githubusercontent.com/VOID-Anonymity/V.O.I.D-VPN_Bypass/main/url_work.txt

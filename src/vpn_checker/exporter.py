@@ -8,7 +8,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from .models import CheckResult, ProxyNode
 
@@ -84,6 +84,96 @@ def format_node_label(res: CheckResult, prefix: str = "") -> str:
     return body
 
 
+def _format_hostport(host: str, port: int) -> str:
+    if ":" in host and not host.startswith("["):
+        return f"[{host}]:{port}"
+    return f"{host}:{port}"
+
+
+def _build_canonical_happ_uri(node: ProxyNode) -> str:
+    """Rebuild a clean, strict Happ/Xray-compatible URI without broken/missing fields."""
+    p = node.params
+    hostport = _format_hostport(node.host, node.port)
+
+    if node.protocol == "vless":
+        transport = "tcp" if node.transport in ("tcp", "raw", "") else node.transport
+        q: list[tuple[str, str]] = [
+            ("encryption", p.get("encryption") or "none"),
+            ("security", node.security),
+            ("type", transport),
+        ]
+        sni = p.get("sni") or p.get("host") or node.host
+        if sni:
+            q.append(("sni", sni))
+        # Reality requires a valid uTLS fingerprint; default to chrome if missing/empty
+        fp = (p.get("fp") or "").strip() or "chrome"
+        q.append(("fp", fp))
+
+        if node.security == "reality":
+            if p.get("pbk"):
+                q.append(("pbk", p["pbk"]))
+            if p.get("sid"):
+                q.append(("sid", p["sid"]))
+            if p.get("spx"):
+                q.append(("spx", p["spx"]))
+        elif node.security == "tls":
+            if p.get("alpn"):
+                q.append(("alpn", p["alpn"]))
+            if p.get("allowInsecure"):
+                q.append(("allowInsecure", "1"))
+
+        flow = (p.get("flow") or "").strip()
+        if flow and transport == "tcp" and node.security in ("reality", "tls"):
+            q.append(("flow", flow))
+
+        if transport in ("ws", "xhttp", "httpupgrade"):
+            q.append(("path", p.get("path") or "/"))
+            if p.get("host"):
+                q.append(("host", p["host"]))
+            if transport == "xhttp" and p.get("mode"):
+                q.append(("mode", p["mode"]))
+        elif transport == "grpc":
+            if p.get("serviceName"):
+                q.append(("serviceName", p["serviceName"]))
+            if p.get("mode"):
+                q.append(("mode", p["mode"]))
+
+        return f"vless://{quote(p['uuid'], safe='')}@{hostport}?{urlencode(q, safe='/:,')}"
+
+    if node.protocol == "trojan":
+        transport = "tcp" if node.transport in ("tcp", "raw", "") else node.transport
+        q = [
+            ("security", node.security),
+            ("type", transport),
+        ]
+        sni = p.get("sni") or p.get("host") or node.host
+        if sni:
+            q.append(("sni", sni))
+        fp = (p.get("fp") or "").strip() or "chrome"
+        q.append(("fp", fp))
+        if node.security == "reality":
+            if p.get("pbk"):
+                q.append(("pbk", p["pbk"]))
+            if p.get("sid"):
+                q.append(("sid", p["sid"]))
+            if p.get("spx"):
+                q.append(("spx", p["spx"]))
+        elif node.security == "tls":
+            if p.get("alpn"):
+                q.append(("alpn", p["alpn"]))
+            if p.get("allowInsecure"):
+                q.append(("allowInsecure", "1"))
+        if transport in ("ws", "xhttp", "httpupgrade"):
+            q.append(("path", p.get("path") or "/"))
+            if p.get("host"):
+                q.append(("host", p["host"]))
+        elif transport == "grpc" and p.get("serviceName"):
+            q.append(("serviceName", p["serviceName"]))
+        return f"trojan://{quote(p['password'], safe='')}@{hostport}?{urlencode(q, safe='/:,')}"
+
+    return node.raw_uri
+
+
 def attach_label_to_uri(node: ProxyNode, label: str) -> str:
     """Return a clean Happ/Xray-compatible share URI with the formatted display name."""
     if node.protocol == "vmess":
@@ -95,8 +185,9 @@ def attach_label_to_uri(node: ProxyNode, label: str) -> str:
             ).decode("ascii")
             return f"vmess://{encoded}"
         return node.raw_uri
+    base_uri = _build_canonical_happ_uri(node)
     encoded_label = quote(label, safe="")
-    return f"{node.raw_uri}#{encoded_label}"
+    return f"{base_uri}#{encoded_label}"
 
 
 def _happ_header(title: str, update_interval_hours: int) -> list[str]:
@@ -121,20 +212,38 @@ def _write_subscription(
     path.write_text(content, encoding="utf-8")
 
 
+NEAR_EUROPE = {"FI", "EE", "LV", "LT", "SE", "PL", "DE", "NL"}
+OTHER_EUROPE = {"FR", "CH", "GB", "BG", "TR", "AT", "CZ", "NO", "RO", "IT", "ES"}
+
+
+def _geo_tier(country: str) -> int:
+    """Compensate for US-based GitHub Actions runners by preferring EU nodes for RU/EU users."""
+    c = (country or "").upper()
+    if c in NEAR_EUROPE:
+        return 0
+    if c in OTHER_EUROPE:
+        return 1
+    return 2
+
+
 def _sort_key_default(res: CheckResult) -> tuple[Any, ...]:
-    return (res.node.dpi_rank, res.latency_ms)
+    return (res.node.source_priority, _geo_tier(res.country), res.node.dpi_rank, res.latency_ms)
 
 
 def _sort_key_youtube(res: CheckResult) -> tuple[Any, ...]:
-    # Prefer nodes with faster measured YouTube chunk throughput, then better DPI transport & latency
     speed_tier = 0 if res.youtube_kbps >= 150 else (1 if res.youtube_kbps >= 50 else 2)
-    return (speed_tier, res.node.dpi_rank, res.latency_ms)
+    return (res.node.source_priority, _geo_tier(res.country), speed_tier, res.node.dpi_rank, res.latency_ms)
 
 
 def _sort_key_whitelist(res: CheckResult) -> tuple[Any, ...]:
-    # Prefer WL cascade nodes that exit outside RU/BY/CN so blocked services also work
     foreign_exit = 0 if res.country not in ("RU", "BY", "CN", "XX") else 1
-    return (foreign_exit, -res.passed_services_count, res.node.dpi_rank, res.latency_ms)
+    return (
+        res.node.source_priority,
+        foreign_exit,
+        res.node.dpi_rank,
+        -res.passed_services_count,
+        res.latency_ms,
+    )
 
 
 def save_alive_cache(
@@ -164,6 +273,7 @@ def save_alive_cache(
             "fingerprint": n.fingerprint,
             "raw_uri": n.raw_uri,
             "is_whitelist_source": n.is_whitelist_source,
+            "source_priority": n.source_priority,
             "sources": sorted(n.sources),
             "last_seen_alive": now,
             "country": res.country,

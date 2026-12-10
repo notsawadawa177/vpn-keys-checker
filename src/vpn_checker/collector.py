@@ -89,6 +89,7 @@ def load_cached_nodes(
     require_tls_or_reality: bool,
     wl_suffixes: tuple[str, ...],
     wl_excludes: tuple[str, ...],
+    blocked_sni: tuple[str, ...] = (),
 ) -> dict[str, ProxyNode]:
     """Load recently alive nodes from cache so temporary source outages don't lose them."""
     if not cache_path.exists():
@@ -115,12 +116,14 @@ def load_cached_nodes(
             require_tls_or_reality=require_tls_or_reality,
             wl_suffixes=wl_suffixes,
             wl_excludes=wl_excludes,
+            blocked_sni=blocked_sni,
         )
         if not node:
             continue
         node.from_cache = True
         node.last_seen_alive = ts
         node.is_whitelist_source = bool(entry.get("is_whitelist_source", False))
+        node.source_priority = int(entry.get("source_priority", 2))
         node.sources.update(entry.get("sources", ["cache"]))
         nodes[node.fingerprint] = node
 
@@ -141,6 +144,7 @@ async def collect_nodes(
     wl_cfg = settings_cfg.get("whitelist_heuristics", {})
     wl_suffixes = tuple(wl_cfg.get("sni_suffixes", []))
     wl_excludes = tuple(wl_cfg.get("exclude_sni", []))
+    blocked_sni = tuple(proto_cfg.get("blocked_sni", []))
 
     tg_cfg = settings_cfg.get("telegram", {})
     tg_sem = asyncio.Semaphore(int(tg_cfg.get("concurrency", 3)))
@@ -155,6 +159,7 @@ async def collect_nodes(
         require_tls_or_reality=require_tls,
         wl_suffixes=wl_suffixes,
         wl_excludes=wl_excludes,
+        blocked_sni=blocked_sni,
     )
 
     source_stats: dict[str, int] = {}
@@ -168,21 +173,22 @@ async def collect_nodes(
     connector = aiohttp.TCPConnector(limit=25, ssl=False)
     async with aiohttp.ClientSession(connector=connector) as session:
 
-        async def _process_source(bucket: str, src: dict[str, Any]) -> tuple[str, str, list[str]]:
+        async def _process_source(bucket: str, src: dict[str, Any]) -> tuple[str, str, int, list[str]]:
             name = str(src.get("name", "unnamed"))
             stype = str(src.get("type", "github_raw"))
+            priority = int(src.get("priority", 1 if bucket == "whitelist" else 2))
             if stype == "github_raw":
                 url = str(src.get("url", ""))
                 text = await _fetch_text(session, url, timeout_sec=18.0)
-                return bucket, name, extract_uris(text)
+                return bucket, name, priority, extract_uris(text)
             if stype == "telegram":
                 channel = str(src.get("channel", ""))
                 pages = int(src.get("pages", 1))
                 uris = await _fetch_telegram_channel(
                     session, channel, pages, tg_sem, tg_delay, tg_timeout
                 )
-                return bucket, name, uris
-            return bucket, name, []
+                return bucket, name, priority, uris
+            return bucket, name, priority, []
 
         results = await asyncio.gather(
             *(_process_source(bucket, src) for bucket, src in all_entries),
@@ -194,7 +200,7 @@ async def collect_nodes(
         if isinstance(res, Exception):
             logger.warning("Source fetch error: %s", res)
             continue
-        bucket, name, uris = res
+        bucket, name, priority, uris = res
         total_raw += len(uris)
         accepted = 0
         for uri in uris:
@@ -204,6 +210,7 @@ async def collect_nodes(
                 require_tls_or_reality=require_tls,
                 wl_suffixes=wl_suffixes,
                 wl_excludes=wl_excludes,
+                blocked_sni=blocked_sni,
             )
             if not node:
                 continue
@@ -212,21 +219,23 @@ async def collect_nodes(
             existing = nodes_by_fp.get(node.fingerprint)
             if existing:
                 existing.sources.add(name)
+                existing.source_priority = min(existing.source_priority, priority)
                 if is_wl_src:
                     existing.is_whitelist_source = True
             else:
                 node.sources.add(name)
+                node.source_priority = priority
                 node.is_whitelist_source = is_wl_src
                 nodes_by_fp[node.fingerprint] = node
 
         source_stats[name] = accepted
-        logger.info("Source %-28s [%s]: %d raw -> %d valid", name, bucket, len(uris), accepted)
+        logger.info("Source %-28s [%s/p%d]: %d raw -> %d valid", name, bucket, priority, len(uris), accepted)
 
     nodes = list(nodes_by_fp.values())
-    # Prioritize: cached alive -> whitelist -> better DPI resistance -> seen in multiple sources
-    # Use fingerprint hash as deterministic pseudo-random tie-breaker so huge sources don't starve curated ones
+    # Prioritize: RU-verified priority=1 -> cached alive -> whitelist -> better DPI resistance -> multi-source
     nodes.sort(
         key=lambda n: (
+            n.source_priority,
             0 if n.from_cache else 1,
             0 if n.is_whitelist else 1,
             n.dpi_rank,

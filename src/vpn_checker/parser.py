@@ -156,12 +156,26 @@ def _get_q(qs: dict[str, list[str]], key: str, default: str = "") -> str:
     return vals[0].strip()
 
 
+def _is_blocked_sni(sni: str, blocked_sni: tuple[str, ...]) -> bool:
+    c = (sni or "").strip().lower().rstrip(".")
+    if not c or not blocked_sni:
+        return False
+    for b in blocked_sni:
+        b_clean = b.strip().lower().lstrip(".")
+        if not b_clean:
+            continue
+        if c == b_clean or c.endswith("." + b_clean):
+            return True
+    return False
+
+
 def parse_uri(
     uri: str,
     allowed_protocols: set[str],
     require_tls_or_reality: bool = True,
     wl_suffixes: tuple[str, ...] = (),
     wl_excludes: tuple[str, ...] = (),
+    blocked_sni: tuple[str, ...] = (),
 ) -> ProxyNode | None:
     """Parse and validate a single proxy share URI into a ProxyNode."""
     clean_uri = _strip_fragment(uri)
@@ -177,23 +191,27 @@ def parse_uri(
     if protocol not in allowed_protocols:
         return None
 
+    node: ProxyNode | None = None
     if protocol == "vmess":
-        return _parse_vmess(
+        node = _parse_vmess(
             clean_uri, require_tls_or_reality, wl_suffixes, wl_excludes
         )
-    if protocol == "vless":
-        return _parse_vless(
+    elif protocol == "vless":
+        node = _parse_vless(
             clean_uri, require_tls_or_reality, wl_suffixes, wl_excludes
         )
-    if protocol == "trojan":
-        return _parse_trojan(
+    elif protocol == "trojan":
+        node = _parse_trojan(
             clean_uri, require_tls_or_reality, wl_suffixes, wl_excludes
         )
-    if protocol == "hysteria2":
-        return _parse_hysteria2(
+    elif protocol == "hysteria2":
+        node = _parse_hysteria2(
             clean_uri, wl_suffixes, wl_excludes
         )
-    return None
+
+    if node and _is_blocked_sni(node.sni, blocked_sni):
+        return None
+    return node
 
 
 def _parse_vless(
