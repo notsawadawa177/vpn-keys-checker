@@ -1,0 +1,460 @@
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import time
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+from .models import CheckResult, ProxyNode
+
+logger = logging.getLogger(__name__)
+
+COUNTRY_NAMES_RU = {
+    "DE": "Германия",
+    "NL": "Нидерланды",
+    "PL": "Польша",
+    "US": "США",
+    "GB": "Великобритания",
+    "FI": "Финляндия",
+    "SE": "Швеция",
+    "FR": "Франция",
+    "EE": "Эстония",
+    "LV": "Латвия",
+    "LT": "Литва",
+    "AT": "Австрия",
+    "CH": "Швейцария",
+    "CZ": "Чехия",
+    "SG": "Сингапур",
+    "JP": "Япония",
+    "CA": "Канада",
+    "TR": "Турция",
+    "KZ": "Казахстан",
+    "RU": "Россия",
+    "IT": "Италия",
+    "ES": "Испания",
+    "NO": "Норвегия",
+    "IE": "Ирландия",
+    "RO": "Румыния",
+    "BG": "Болгария",
+    "UA": "Украина",
+}
+
+
+def country_flag(code: str) -> str:
+    c = (code or "").upper()
+    if len(c) != 2 or not c.isalpha() or c == "XX":
+        return "🌐"
+    return chr(0x1F1E6 + ord(c[0]) - ord("A")) + chr(0x1F1E6 + ord(c[1]) - ord("A"))
+
+
+def _service_badges(res: CheckResult) -> str:
+    badges: list[str] = []
+    if res.services.get("youtube"):
+        badges.append("YT")
+    if res.services.get("gemini") and res.services.get("chatgpt"):
+        badges.append("AI")
+    elif res.services.get("gemini"):
+        badges.append("GEM")
+    elif res.services.get("chatgpt"):
+        badges.append("GPT")
+    if res.services.get("instagram"):
+        badges.append("IG")
+    if res.services.get("discord"):
+        badges.append("DC")
+    if res.services.get("twitch"):
+        badges.append("TW")
+    return " ".join(badges)
+
+
+def format_node_label(res: CheckResult, prefix: str = "") -> str:
+    flag = country_flag(res.country)
+    cc = res.country if res.country != "XX" else "??"
+    parts = [f"{flag} {cc}", f"{res.latency_ms}ms", res.node.transport_label]
+    badges = _service_badges(res)
+    if badges:
+        parts.append(badges)
+    body = " • ".join(parts)
+    if prefix:
+        return f"[{prefix}] {body}"
+    return body
+
+
+def attach_label_to_uri(node: ProxyNode, label: str) -> str:
+    """Return a clean Happ/Xray-compatible share URI with the formatted display name."""
+    if node.protocol == "vmess":
+        raw_dict = dict(node.params.get("vmess_raw_dict") or {})
+        if raw_dict:
+            raw_dict["ps"] = label
+            encoded = base64.b64encode(
+                json.dumps(raw_dict, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            ).decode("ascii")
+            return f"vmess://{encoded}"
+        return node.raw_uri
+    encoded_label = quote(label, safe="")
+    return f"{node.raw_uri}#{encoded_label}"
+
+
+def _happ_header(title: str, update_interval_hours: int) -> list[str]:
+    title_b64 = base64.b64encode(title.encode("utf-8")).decode("ascii")
+    return [
+        f"#profile-title: base64:{title_b64}",
+        f"#profile-update-interval: {update_interval_hours}",
+        "#subscription-userinfo: upload=0; download=0; total=107374182400000; expire=0",
+        "#support-url: https://github.com",
+    ]
+
+
+def _write_subscription(
+    path: Path,
+    title: str,
+    lines: list[str],
+    update_interval_hours: int,
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header = _happ_header(title, update_interval_hours)
+    content = "\n".join(header + lines) + "\n"
+    path.write_text(content, encoding="utf-8")
+
+
+def _sort_key_default(res: CheckResult) -> tuple[Any, ...]:
+    return (res.node.dpi_rank, res.latency_ms)
+
+
+def _sort_key_youtube(res: CheckResult) -> tuple[Any, ...]:
+    # Prefer nodes with faster measured YouTube chunk throughput, then better DPI transport & latency
+    speed_tier = 0 if res.youtube_kbps >= 150 else (1 if res.youtube_kbps >= 50 else 2)
+    return (speed_tier, res.node.dpi_rank, res.latency_ms)
+
+
+def _sort_key_whitelist(res: CheckResult) -> tuple[Any, ...]:
+    # Prefer WL cascade nodes that exit outside RU/BY/CN so blocked services also work
+    foreign_exit = 0 if res.country not in ("RU", "BY", "CN", "XX") else 1
+    return (foreign_exit, -res.passed_services_count, res.node.dpi_rank, res.latency_ms)
+
+
+def save_alive_cache(
+    cache_path: Path,
+    alive_results: list[CheckResult],
+    ttl_hours: float,
+) -> None:
+    """Persist alive nodes so subsequent runs retain healthy servers even if a source blips."""
+    now = time.time()
+    cutoff = now - ttl_hours * 3600
+    merged: dict[str, dict[str, Any]] = {}
+
+    if cache_path.exists():
+        try:
+            old = json.loads(cache_path.read_text(encoding="utf-8"))
+            for item in old.get("nodes", []):
+                if float(item.get("last_seen_alive", 0)) >= cutoff:
+                    fp = item.get("fingerprint")
+                    if fp:
+                        merged[fp] = item
+        except Exception:
+            pass
+
+    for res in alive_results:
+        n = res.node
+        merged[n.fingerprint] = {
+            "fingerprint": n.fingerprint,
+            "raw_uri": n.raw_uri,
+            "is_whitelist_source": n.is_whitelist_source,
+            "sources": sorted(n.sources),
+            "last_seen_alive": now,
+            "country": res.country,
+            "latency_ms": res.latency_ms,
+        }
+
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(
+        json.dumps({"updated_at": now, "nodes": list(merged.values())}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    logger.info("Saved %d alive nodes to cache %s", len(merged), cache_path)
+
+
+def export_all(
+    results: list[CheckResult],
+    all_collected_nodes: list[ProxyNode],
+    source_stats: dict[str, int],
+    settings_cfg: dict[str, Any],
+    out_dir: Path,
+    cache_path: Path,
+) -> dict[str, Any]:
+    """Generate Happ subscriptions, country files, stats.json, and report.md."""
+    exp_cfg = settings_cfg.get("export", {})
+    update_hours = int(exp_cfg.get("update_interval_hours", 1))
+    cat_limit = int(exp_cfg.get("category_limit", 120))
+    country_limit = int(exp_cfg.get("country_limit", 100))
+    country_min = int(exp_cfg.get("country_min_nodes", 3))
+    universal_req = list(
+        exp_cfg.get(
+            "universal_required_services",
+            ["youtube", "gemini", "chatgpt", "instagram", "discord", "twitch"],
+        )
+    )
+    quotas = exp_cfg.get("all_quotas", {})
+
+    allowed_countries = {
+        str(c).strip().upper()
+        for c in (exp_cfg.get("allowed_countries") or [])
+        if str(c).strip()
+    }
+    filter_cats_by_country = bool(
+        exp_cfg.get("filter_categories_by_allowed_countries", False)
+    )
+
+    alive = [r for r in results if r.alive]
+    alive.sort(key=_sort_key_default)
+
+    # Filter non-whitelist category pools to allowed_countries when configured
+    cat_alive = (
+        [r for r in alive if r.country in allowed_countries]
+        if (allowed_countries and filter_cats_by_country)
+        else alive
+    )
+
+    # 1. Build category pools
+    universal_pool = sorted(
+        [r for r in cat_alive if r.is_universal(universal_req)],
+        key=_sort_key_default,
+    )
+    youtube_pool = sorted(
+        [r for r in cat_alive if r.youtube_ok],
+        key=_sort_key_youtube,
+    )
+    ai_pool = sorted(
+        [r for r in cat_alive if r.ai_ok],
+        key=_sort_key_default,
+    )
+    socials_pool = sorted(
+        [r for r in cat_alive if r.socials_score >= 2],
+        key=lambda r: (-r.socials_score, r.node.dpi_rank, r.latency_ms),
+    )
+    whitelist_pool = sorted(
+        [r for r in alive if r.node.is_whitelist],
+        key=_sort_key_whitelist,
+    )
+
+    # Group by real Exit country (restricted to allowed_countries if set)
+    by_country: dict[str, list[CheckResult]] = {}
+    for r in alive:
+        if r.country and r.country != "XX":
+            if allowed_countries and r.country not in allowed_countries:
+                continue
+            by_country.setdefault(r.country, []).append(r)
+    for cc in by_country:
+        by_country[cc].sort(key=_sort_key_default)
+
+    # 2. Build all.txt (Variant B: deduplicated quotas with short category prefixes)
+    used_fps: set[str] = set()
+    all_lines: list[str] = []
+    all_section_counts: dict[str, int] = {}
+
+    def _take(pool: list[CheckResult], limit: int, prefix: str) -> None:
+        taken = 0
+        for res in pool:
+            if taken >= limit:
+                break
+            if res.node.fingerprint in used_fps:
+                continue
+            used_fps.add(res.node.fingerprint)
+            label = format_node_label(res, prefix=prefix)
+            all_lines.append(attach_label_to_uri(res.node, label))
+            taken += 1
+        all_section_counts[prefix] = taken
+
+    _take(universal_pool, int(quotas.get("universal", 15)), "Универсал")
+    _take(youtube_pool, int(quotas.get("youtube", 12)), "YT")
+    _take(ai_pool, int(quotas.get("ai", 12)), "AI")
+    _take(socials_pool, int(quotas.get("socials", 10)), "Social")
+    _take(whitelist_pool, int(quotas.get("whitelist", 15)), "WL")
+
+    country_quotas: dict[str, int] = quotas.get("countries", {"DE": 10, "NL": 10, "PL": 10})
+    for cc, q_lim in country_quotas.items():
+        cc_u = cc.upper()
+        _take(by_country.get(cc_u, []), int(q_lim), cc_u)
+
+    # Write main subscriptions
+    _write_subscription(out_dir / "all.txt", "VPN Checker • Всё сразу", all_lines, update_hours)
+    _write_subscription(
+        out_dir / "universal.txt",
+        "VPN Checker • Универсал",
+        [attach_label_to_uri(r.node, format_node_label(r)) for r in universal_pool[:cat_limit]],
+        update_hours,
+    )
+    _write_subscription(
+        out_dir / "youtube.txt",
+        "VPN Checker • YouTube",
+        [attach_label_to_uri(r.node, format_node_label(r)) for r in youtube_pool[:cat_limit]],
+        update_hours,
+    )
+    _write_subscription(
+        out_dir / "ai.txt",
+        "VPN Checker • Нейросети (AI)",
+        [attach_label_to_uri(r.node, format_node_label(r)) for r in ai_pool[:cat_limit]],
+        update_hours,
+    )
+    _write_subscription(
+        out_dir / "socials.txt",
+        "VPN Checker • Соцсети",
+        [attach_label_to_uri(r.node, format_node_label(r)) for r in socials_pool[:cat_limit]],
+        update_hours,
+    )
+    _write_subscription(
+        out_dir / "whitelist.txt",
+        "VPN Checker • Белые списки",
+        [attach_label_to_uri(r.node, format_node_label(r, prefix="WL")) for r in whitelist_pool[:cat_limit]],
+        update_hours,
+    )
+
+    # Optional fallback list of trusted WL-source nodes that failed from US runner (possible RU-only ingress)
+    unverified_wl_count = 0
+    if exp_cfg.get("save_unverified_whitelist", True):
+        alive_fps = {r.node.fingerprint for r in alive}
+        unverified_lim = int(exp_cfg.get("unverified_whitelist_limit", 150))
+        unverified_nodes = [
+            n
+            for n in all_collected_nodes
+            if n.is_whitelist_source and n.fingerprint not in alive_fps
+        ][:unverified_lim]
+        unverified_lines = [
+            attach_label_to_uri(n, f"[WL-Резерв] {n.transport_label} • {n.sni or n.host}")
+            for n in unverified_nodes
+        ]
+        unverified_wl_count = len(unverified_lines)
+        _write_subscription(
+            out_dir / "whitelist_unverified.txt",
+            "VPN Checker • Белые списки (Резерв РФ)",
+            unverified_lines,
+            update_hours,
+        )
+
+    # Clean stale country files and write fresh ones for countries with >= country_min nodes
+    countries_dir = out_dir / "countries"
+    countries_dir.mkdir(parents=True, exist_ok=True)
+    for old_f in countries_dir.glob("*.txt"):
+        old_f.unlink(missing_ok=True)
+
+    exported_countries: dict[str, int] = {}
+    for cc, pool in sorted(by_country.items(), key=lambda kv: -len(kv[1])):
+        if len(pool) < country_min:
+            continue
+        selected = pool[:country_limit]
+        cname = COUNTRY_NAMES_RU.get(cc, cc)
+        _write_subscription(
+            countries_dir / f"{cc.lower()}.txt",
+            f"VPN Checker • {country_flag(cc)} {cname}",
+            [attach_label_to_uri(r.node, format_node_label(r)) for r in selected],
+            update_hours,
+        )
+        exported_countries[cc] = len(selected)
+
+    # Persist alive cache
+    ttl_hours = float(settings_cfg.get("checker", {}).get("cache_ttl_hours", 48))
+    save_alive_cache(cache_path, alive, ttl_hours)
+
+    # Build stats & human-readable report
+    proto_counts = Counter(r.node.protocol for r in alive)
+    transport_counts = Counter(r.node.transport_label for r in alive)
+    country_counts = Counter(r.country for r in alive)
+    service_counts = {
+        svc: sum(1 for r in alive if r.services.get(svc))
+        for svc in ("youtube", "gemini", "chatgpt", "instagram", "discord", "twitch")
+    }
+
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    stats = {
+        "updated_at": now_str,
+        "collected_unique": len(all_collected_nodes),
+        "tested_xray": len(results),
+        "alive_total": len(alive),
+        "categories": {
+            "all_mix": len(all_lines),
+            "all_sections": all_section_counts,
+            "universal": len(universal_pool),
+            "youtube": len(youtube_pool),
+            "ai": len(ai_pool),
+            "socials": len(socials_pool),
+            "whitelist_verified": len(whitelist_pool),
+            "whitelist_unverified": unverified_wl_count,
+        },
+        "services": service_counts,
+        "protocols": dict(proto_counts.most_common()),
+        "transports": dict(transport_counts.most_common()),
+        "countries_all": dict(country_counts.most_common()),
+        "countries_exported": exported_countries,
+        "sources": source_stats,
+    }
+
+    (out_dir / "stats.json").write_text(
+        json.dumps(stats, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    _write_report_md(out_dir / "report.md", stats)
+    return stats
+
+
+def _write_report_md(path: Path, stats: dict[str, Any]) -> None:
+    lines = [
+        "# Отчёт проверки VPN-конфигов",
+        "",
+        f"**Обновлено:** `{stats['updated_at']}`",
+        "",
+        "## Сводка",
+        f"- Уникальных валидных собрано: **{stats['collected_unique']}**",
+        f"- Проверено через Xray-core: **{stats['tested_xray']}**",
+        f"- Живых серверов: **{stats['alive_total']}**",
+        "",
+        "## Категории подписок (`output/`)",
+        "| Файл | Описание | Кол-во |",
+        "|---|---|---|",
+        f"| `output/all.txt` | Всё сразу (микс без дублей) | {stats['categories']['all_mix']} |",
+        f"| `output/universal.txt` | Универсал (все сервисы сразу) | {stats['categories']['universal']} |",
+        f"| `output/youtube.txt` | YouTube (без бот-чека) | {stats['categories']['youtube']} |",
+        f"| `output/ai.txt` | Нейросети (Gemini + ChatGPT) | {stats['categories']['ai']} |",
+        f"| `output/socials.txt` | Соцсети (IG / DC / Twitch) | {stats['categories']['socials']} |",
+        f"| `output/whitelist.txt` | Белые списки (проверенные) | {stats['categories']['whitelist_verified']} |",
+        f"| `output/whitelist_unverified.txt` | Белые списки (резерв РФ-вход) | {stats['categories']['whitelist_unverified']} |",
+        "",
+        "## Состав `all.txt` по блокам",
+        ", ".join(f"`[{k}]`: {v}" for k, v in stats["categories"]["all_sections"].items()),
+        "",
+        "## Доступность сервисов среди живых нод",
+        "| Сервис | Прошли проверку |",
+        "|---|---|",
+    ]
+    for svc, cnt in stats["services"].items():
+        lines.append(f"| {svc} | {cnt} |")
+
+    lines.extend(
+        [
+            "",
+            "## Распределение по странам (реальный Exit IP)",
+            "| Страна | Код | Живых | Файл подписки |",
+            "|---|---|---|---|",
+        ]
+    )
+    exported = stats["countries_exported"]
+    for cc, cnt in stats["countries_all"].items():
+        cname = COUNTRY_NAMES_RU.get(cc, cc)
+        fcol = f"`output/countries/{cc.lower()}.txt`" if cc in exported else "—"
+        lines.append(f"| {country_flag(cc)} {cname} | `{cc}` | {cnt} | {fcol} |")
+
+    lines.extend(
+        [
+            "",
+            "## Транспорты среди живых",
+            "| Транспорт | Кол-во |",
+            "|---|---|",
+        ]
+    )
+    for tr, cnt in stats["transports"].items():
+        lines.append(f"| {tr} | {cnt} |")
+
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")

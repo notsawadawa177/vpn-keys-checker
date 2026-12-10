@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class ProxyNode:
+    """Normalized proxy configuration parsed from a share URI."""
+
+    fingerprint: str
+    protocol: str  # vless, hysteria2, trojan, vmess
+    raw_uri: str  # Original URI without fragment (clean, valid for Happ)
+    host: str
+    port: int
+    security: str  # reality, tls, none
+    transport: str  # tcp, ws, grpc, xhttp, httpupgrade, hysteria
+    sni: str = ""
+    params: dict[str, Any] = field(default_factory=dict)
+    sources: set[str] = field(default_factory=set)
+    is_whitelist_source: bool = False
+    is_whitelist_heuristic: bool = False
+    from_cache: bool = False
+    last_seen_alive: float = 0.0
+
+    @property
+    def is_whitelist(self) -> bool:
+        return self.is_whitelist_source or self.is_whitelist_heuristic
+
+    @property
+    def is_udp(self) -> bool:
+        return self.protocol == "hysteria2"
+
+    @property
+    def transport_label(self) -> str:
+        if self.protocol == "hysteria2":
+            return "Hy2"
+        if self.security == "reality":
+            if self.transport == "xhttp":
+                return "XHTTP-Reality"
+            if self.transport == "grpc":
+                return "gRPC-Reality"
+            return "Reality"
+        if self.transport == "xhttp":
+            return "XHTTP"
+        if self.protocol == "trojan":
+            return "Trojan"
+        if self.protocol == "vmess":
+            return "VMess"
+        if self.transport == "ws":
+            return "WS-TLS"
+        if self.transport == "grpc":
+            return "gRPC-TLS"
+        return self.protocol.upper()
+
+    @property
+    def dpi_rank(self) -> int:
+        """Lower is better for DPI resistance."""
+        if self.protocol == "vless" and self.security == "reality":
+            return 0 if self.transport in ("tcp", "raw", "xhttp") else 1
+        if self.protocol == "vless" and self.transport == "xhttp":
+            return 2
+        if self.protocol == "hysteria2":
+            return 3
+        if self.protocol == "trojan" and self.security in ("reality", "tls"):
+            return 4
+        if self.protocol == "vless" and self.security == "tls":
+            return 5
+        if self.protocol == "vmess" and self.security == "tls":
+            return 6
+        return 10
+
+
+@dataclass
+class CheckResult:
+    """Result of probing a ProxyNode through Xray-core."""
+
+    node: ProxyNode
+    alive: bool = False
+    latency_ms: int = 99999
+    exit_ip: str = ""
+    country: str = "XX"  # ISO-3166 alpha-2 from real exit IP
+    services: dict[str, bool] = field(default_factory=dict)
+    service_notes: dict[str, str] = field(default_factory=dict)
+    youtube_kbps: float = 0.0
+    error: str = ""
+
+    @property
+    def ai_ok(self) -> bool:
+        return bool(self.services.get("gemini") and self.services.get("chatgpt"))
+
+    @property
+    def youtube_ok(self) -> bool:
+        return bool(self.services.get("youtube"))
+
+    @property
+    def socials_ok(self) -> bool:
+        return bool(
+            self.services.get("instagram")
+            and self.services.get("discord")
+            and self.services.get("twitch")
+        )
+
+    @property
+    def socials_score(self) -> int:
+        return sum(
+            1 for k in ("instagram", "discord", "twitch") if self.services.get(k)
+        )
+
+    def is_universal(self, required: list[str]) -> bool:
+        return self.alive and all(self.services.get(s, False) for s in required)
+
+    @property
+    def passed_services_count(self) -> int:
+        return sum(1 for v in self.services.values() if v)

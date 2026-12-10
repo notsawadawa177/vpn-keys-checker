@@ -1,0 +1,243 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+import aiohttp
+
+from .models import ProxyNode
+from .parser import extract_uris, parse_uri
+
+logger = logging.getLogger(__name__)
+
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36"
+)
+
+TG_BEFORE_RE = re.compile(r'href="/s/[^"]+\?before=(\d+)"')
+
+
+async def _fetch_text(
+    session: aiohttp.ClientSession,
+    url: str,
+    timeout_sec: float = 15.0,
+) -> str:
+    try:
+        async with session.get(
+            url,
+            timeout=aiohttp.ClientTimeout(total=timeout_sec),
+            headers={"User-Agent": USER_AGENT},
+        ) as resp:
+            if resp.status != 200:
+                logger.warning("HTTP %s fetching %s", resp.status, url)
+                return ""
+            return await resp.text(errors="ignore")
+    except Exception as exc:
+        logger.warning("Failed fetching %s: %s", url, exc)
+        return ""
+
+
+async def _fetch_telegram_channel(
+    session: aiohttp.ClientSession,
+    channel: str,
+    pages: int,
+    sem: asyncio.Semaphore,
+    delay_sec: float,
+    timeout_sec: float,
+) -> list[str]:
+    uris: list[str] = []
+    before_id: str | None = None
+    channel_clean = channel.lstrip("@").strip()
+
+    for page_idx in range(max(1, pages)):
+        url = f"https://t.me/s/{channel_clean}"
+        if before_id:
+            url += f"?before={before_id}"
+
+        async with sem:
+            html_text = await _fetch_text(session, url, timeout_sec=timeout_sec)
+            if delay_sec > 0:
+                await asyncio.sleep(delay_sec)
+
+        if not html_text:
+            break
+
+        page_uris = extract_uris(html_text)
+        uris.extend(page_uris)
+
+        if page_idx + 1 < pages:
+            m = TG_BEFORE_RE.search(html_text)
+            if m:
+                before_id = m.group(1)
+            else:
+                break
+
+    return uris
+
+
+def load_cached_nodes(
+    cache_path: Path,
+    ttl_hours: float,
+    allowed_protocols: set[str],
+    require_tls_or_reality: bool,
+    wl_suffixes: tuple[str, ...],
+    wl_excludes: tuple[str, ...],
+) -> dict[str, ProxyNode]:
+    """Load recently alive nodes from cache so temporary source outages don't lose them."""
+    if not cache_path.exists():
+        return {}
+
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        logger.warning("Failed reading cache %s: %s", cache_path, exc)
+        return {}
+
+    now = time.time()
+    cutoff = now - ttl_hours * 3600
+    nodes: dict[str, ProxyNode] = {}
+
+    for entry in data.get("nodes", []):
+        ts = float(entry.get("last_seen_alive", 0))
+        if ts < cutoff:
+            continue
+        raw_uri = entry.get("raw_uri", "")
+        node = parse_uri(
+            raw_uri,
+            allowed_protocols=allowed_protocols,
+            require_tls_or_reality=require_tls_or_reality,
+            wl_suffixes=wl_suffixes,
+            wl_excludes=wl_excludes,
+        )
+        if not node:
+            continue
+        node.from_cache = True
+        node.last_seen_alive = ts
+        node.is_whitelist_source = bool(entry.get("is_whitelist_source", False))
+        node.sources.update(entry.get("sources", ["cache"]))
+        nodes[node.fingerprint] = node
+
+    logger.info("Loaded %d fresh cached nodes (TTL=%sh)", len(nodes), ttl_hours)
+    return nodes
+
+
+async def collect_nodes(
+    sources_cfg: dict[str, Any],
+    settings_cfg: dict[str, Any],
+    cache_path: Path,
+) -> tuple[list[ProxyNode], dict[str, int]]:
+    """Collect, parse, filter, and deduplicate proxy nodes from all configured sources."""
+    proto_cfg = settings_cfg.get("protocols", {})
+    allowed_protocols = set(proto_cfg.get("allowed", ["vless", "hysteria2", "trojan", "vmess"]))
+    require_tls = bool(proto_cfg.get("require_tls_or_reality", True))
+
+    wl_cfg = settings_cfg.get("whitelist_heuristics", {})
+    wl_suffixes = tuple(wl_cfg.get("sni_suffixes", []))
+    wl_excludes = tuple(wl_cfg.get("exclude_sni", []))
+
+    tg_cfg = settings_cfg.get("telegram", {})
+    tg_sem = asyncio.Semaphore(int(tg_cfg.get("concurrency", 3)))
+    tg_delay = float(tg_cfg.get("delay_sec", 0.4))
+    tg_timeout = float(tg_cfg.get("timeout_sec", 12.0))
+
+    cache_ttl = float(settings_cfg.get("checker", {}).get("cache_ttl_hours", 48))
+    nodes_by_fp = load_cached_nodes(
+        cache_path=cache_path,
+        ttl_hours=cache_ttl,
+        allowed_protocols=allowed_protocols,
+        require_tls_or_reality=require_tls,
+        wl_suffixes=wl_suffixes,
+        wl_excludes=wl_excludes,
+    )
+
+    source_stats: dict[str, int] = {}
+
+    all_entries: list[tuple[str, dict[str, Any]]] = []
+    for item in sources_cfg.get("general", []) or []:
+        all_entries.append(("general", item))
+    for item in sources_cfg.get("whitelist", []) or []:
+        all_entries.append(("whitelist", item))
+
+    connector = aiohttp.TCPConnector(limit=25, ssl=False)
+    async with aiohttp.ClientSession(connector=connector) as session:
+
+        async def _process_source(bucket: str, src: dict[str, Any]) -> tuple[str, str, list[str]]:
+            name = str(src.get("name", "unnamed"))
+            stype = str(src.get("type", "github_raw"))
+            if stype == "github_raw":
+                url = str(src.get("url", ""))
+                text = await _fetch_text(session, url, timeout_sec=18.0)
+                return bucket, name, extract_uris(text)
+            if stype == "telegram":
+                channel = str(src.get("channel", ""))
+                pages = int(src.get("pages", 1))
+                uris = await _fetch_telegram_channel(
+                    session, channel, pages, tg_sem, tg_delay, tg_timeout
+                )
+                return bucket, name, uris
+            return bucket, name, []
+
+        results = await asyncio.gather(
+            *(_process_source(bucket, src) for bucket, src in all_entries),
+            return_exceptions=True,
+        )
+
+    total_raw = 0
+    for res in results:
+        if isinstance(res, Exception):
+            logger.warning("Source fetch error: %s", res)
+            continue
+        bucket, name, uris = res
+        total_raw += len(uris)
+        accepted = 0
+        for uri in uris:
+            node = parse_uri(
+                uri,
+                allowed_protocols=allowed_protocols,
+                require_tls_or_reality=require_tls,
+                wl_suffixes=wl_suffixes,
+                wl_excludes=wl_excludes,
+            )
+            if not node:
+                continue
+            accepted += 1
+            is_wl_src = bucket == "whitelist"
+            existing = nodes_by_fp.get(node.fingerprint)
+            if existing:
+                existing.sources.add(name)
+                if is_wl_src:
+                    existing.is_whitelist_source = True
+            else:
+                node.sources.add(name)
+                node.is_whitelist_source = is_wl_src
+                nodes_by_fp[node.fingerprint] = node
+
+        source_stats[name] = accepted
+        logger.info("Source %-28s [%s]: %d raw -> %d valid", name, bucket, len(uris), accepted)
+
+    nodes = list(nodes_by_fp.values())
+    # Prioritize: cached alive -> whitelist -> better DPI resistance -> seen in multiple sources
+    # Use fingerprint hash as deterministic pseudo-random tie-breaker so huge sources don't starve curated ones
+    nodes.sort(
+        key=lambda n: (
+            0 if n.from_cache else 1,
+            0 if n.is_whitelist else 1,
+            n.dpi_rank,
+            -min(len(n.sources), 4),
+            n.fingerprint,
+        )
+    )
+    logger.info(
+        "Collected %d raw URIs -> %d unique valid nodes (WL candidates: %d)",
+        total_raw,
+        len(nodes),
+        sum(1 for n in nodes if n.is_whitelist),
+    )
+    return nodes, source_stats

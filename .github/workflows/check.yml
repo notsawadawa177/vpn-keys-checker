@@ -1,0 +1,94 @@
+name: Update VPN Subscriptions
+
+on:
+  schedule:
+    # Запуск каждый час (в 15 минут каждого часа)
+    - cron: "15 * * * *"
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "README.md"
+  workflow_dispatch:
+    inputs:
+      max_general:
+        description: "Макс. обычных кандидатов (пусто = из settings.yaml)"
+        required: false
+        default: ""
+      max_whitelist:
+        description: "Макс. WL кандидатов (пусто = из settings.yaml)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vpn-checker-update
+  cancel-in-progress: true
+
+jobs:
+  check-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore previous alive cache from subs branch (if exists)
+        run: |
+          mkdir -p cache
+          if git ls-remote --exit-code --heads origin subs >/dev/null 2>&1; then
+            git fetch --depth=1 origin subs
+            git show origin/subs:alive_cache.json > cache/alive_cache.json 2>/dev/null || true
+          fi
+
+      - name: Run VPN collector and checker
+        run: |
+          ARGS=""
+          if [ -n "${{ github.event.inputs.max_general }}" ]; then
+            ARGS="$ARGS --max-general ${{ github.event.inputs.max_general }}"
+          fi
+          if [ -n "${{ github.event.inputs.max_whitelist }}" ]; then
+            ARGS="$ARGS --max-whitelist ${{ github.event.inputs.max_whitelist }}"
+          fi
+          python run.py $ARGS
+
+      - name: Publish subscriptions to single-commit orphan branch `subs`
+        run: |
+          TMP_PUB=$(mktemp -d)
+          cp -r output/* "$TMP_PUB/"
+          if [ -f cache/alive_cache.json ]; then
+            cp cache/alive_cache.json "$TMP_PUB/alive_cache.json"
+          fi
+
+          cd "$TMP_PUB"
+          git init -b subs
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Update subscriptions: $(date -u +'%Y-%m-%d %H:%M UTC')"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push --force origin subs
+
+      - name: Keepalive main branch (prevent 60-day cron auto-disable)
+        run: |
+          LAST_TS=$(git log -1 --format=%ct)
+          NOW_TS=$(date +%s)
+          AGE_DAYS=$(( (NOW_TS - LAST_TS) / 86400 ))
+          if [ "$AGE_DAYS" -ge 45 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "chore: keepalive cron [skip ci]"
+            git push origin HEAD:main
+          fi

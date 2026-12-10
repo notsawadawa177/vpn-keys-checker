@@ -1,0 +1,181 @@
+# Основные настройки чекера и генератора подписок под Happ / Xray
+
+# Протоколы, устойчивые к DPI/ТСПУ
+protocols:
+  allowed:
+    - vless
+    - hysteria2
+    - trojan
+    - vmess
+  # Запрещаем небезопасные транспорты без TLS/Reality (security=none / пустой)
+  require_tls_or_reality: true
+
+# Лимиты и производительность
+checker:
+  # Сколько максимум уникальных кандидатов прогонять через Xray за один запуск
+  # (0 = без ограничения; в первую очередь идут кэшированные живые и WL-кандидаты)
+  max_candidates_general: 1500
+  max_candidates_whitelist: 600
+
+  # Быстрый TCP префильтр (не применяется к Hysteria2/UDP)
+  tcp_timeout_sec: 2.0
+  tcp_concurrency: 300
+
+  # Батчевый прогон через Xray-core
+  xray_batch_size: 180
+  xray_base_port: 20000
+  xray_startup_wait_sec: 2.5
+
+  # Таймауты HTTP-проверок через прокси
+  base_timeout_sec: 4.5
+  service_timeout_sec: 6.5
+  service_concurrency: 120
+
+  # Максимальный базовый пинг (ms), выше которого нода считается непригодной
+  max_latency_ms: 4500
+
+  # Окно кэширования ранее живых нод (часов)
+  cache_ttl_hours: 48
+
+# Telegram-скрапер (t.me/s/<channel>)
+telegram:
+  concurrency: 3
+  delay_sec: 0.4
+  timeout_sec: 12
+
+# Настройки генерации подписок под Happ
+export:
+  # Интервал автообновления подписки в Happ (в часах)
+  update_interval_hours: 1
+
+  # Максимум нод в профильных категориях
+  category_limit: 120
+  country_limit: 100
+
+  # Минимальное число живых нод в стране, чтобы создать отдельный файл countries/<cc>.txt
+  country_min_nodes: 1
+
+  # Оставляем только нужные регионы (для countries/*.txt и общих категорий; whitelist не режется)
+  allowed_countries:
+    - NL # Нидерланды
+    - DE # Германия
+    - US # США
+    - PL # Польша
+    - FR # Франция
+    - FI # Финляндия
+    - EE # Эстония
+    - LT # Литва
+    - TR # Турция
+    - CH # Швейцария
+    - SG # Сингапур
+    - LV # Латвия
+    - GB # Великобритания
+    - SE # Швеция
+    - JP # Япония
+    - BG # Болгария
+  filter_categories_by_allowed_countries: true
+
+  # Квоты для all.txt (Вариант Б: без дублей между блоками)
+  all_quotas:
+    universal: 15
+    youtube: 12
+    ai: 12
+    socials: 10
+    whitelist: 15
+    # Ключевые страны, которые дополнительно добираются в all.txt
+    countries:
+      DE: 10
+      NL: 10
+      PL: 8
+      FI: 6
+      FR: 6
+      US: 6
+
+  # Какие сервисы нужны, чтобы нода получила статус "Универсал"
+  universal_required_services:
+    - youtube
+    - gemini
+    - chatgpt
+    - instagram
+    - discord
+    - twitch
+
+  # Сохранять ли непрошедшие из США ключи из доверенных WL-источников отдельным файлом
+  # (на случай, если РФ-релей блокирует зарубежные подключения от GitHub-раннера)
+  save_unverified_whitelist: true
+  unverified_whitelist_limit: 150
+
+# Эвристики для авто-детекта кандидатов "Белых списков" (SNI / Host / Домены РФ)
+whitelist_heuristics:
+  sni_suffixes:
+    - .ru
+    - .xn--p1ai
+    - .su
+    - yandex.net
+    - yandex.com
+    - vk.com
+    - vk.me
+    - vk-cdn.net
+    - userapi.com
+    - mail.ru
+    - ozon.ru
+    - wildberries.ru
+    - wb.ru
+    - avito.ru
+    - sberbank.ru
+    - gosuslugi.ru
+    - tinkoff.ru
+    - tbank.ru
+    - mts.ru
+    - megafon.ru
+    - beeline.ru
+    - tele2.ru
+    - rt.ru
+    - selectel.ru
+    - cloud.ru
+    - max.ru
+    - dzen.ru
+    - kinopoisk.ru
+    - rutube.ru
+    - 2gis.ru
+    - alfabank.ru
+    - vtb.ru
+    - rzd.ru
+    - pochta.ru
+    - cdek.ru
+    - lamoda.ru
+    - dns-shop.ru
+    - mvideo.ru
+    - hh.ru
+    - habr.com
+    - ok.ru
+    - rambler.ru
+    - lenta.ru
+    - ria.ru
+    - rbc.ru
+    - kp.ru
+    - tass.ru
+    - mos.ru
+    - nalog.gov.ru
+  exclude_sni:
+    - google.com
+    - cloudflare.com
+    - microsoft.com
+    - apple.com
+    - amazon.com
+    - yahoo.com
+    - bing.com
+
+# Страны, с которых AI (Gemini / ChatGPT) гарантированно недоступны по геоблоку
+ai_blocked_countries:
+  - RU
+  - BY
+  - CN
+  - HK
+  - MO
+  - IR
+  - KP
+  - SY
+  - CU
+  - VE
+  - AF
