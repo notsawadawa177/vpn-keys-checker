@@ -1,0 +1,7 @@
+#profile-title: base64:VlBOIENoZWNrZXIg4oCiIPCfh6fwn4esINCR0L7Qu9Cz0LDRgNC40Y8=
+#profile-update-interval: 1
+#subscription-userinfo: upload=0; download=0; total=107374182400000; expire=0
+#support-url: https://github.com
+vless://cc84e386-b814-4cc8-bef1-a0732da9a6b3@170.168.43.28:443?encryption=none&security=reality&type=tcp&sni=betmenvpn.store&fp=chrome&pbk=vKicZlVpd7651wM2KZDhGiltH0Hip9US32q83VQYMiA&sid=c8ac2d3510a3907b&flow=xtls-rprx-vision#%F0%9F%87%A7%F0%9F%87%AC%20BG%20%E2%80%A2%20677ms%20%E2%80%A2%20Reality%20%E2%80%A2%20YT%20AI%20IG%20DC%20TW
+vless://6589c320-db68-43cd-a273-b46299bab355@195.123.226.21:443?encryption=none&security=reality&type=tcp&sni=gateway.icloud.com&fp=firefox&pbk=rabtI-ymNXBUvYYRwAw8DiR-1pdP7U0WPIaCBHEkgzo&sid=77bb0d07bddbc832&flow=xtls-rprx-vision#%F0%9F%87%A7%F0%9F%87%AC%20BG%20%E2%80%A2%20823ms%20%E2%80%A2%20Reality%20%E2%80%A2%20YT%20AI%20IG%20DC%20TW
+vless://cc84e386-b814-4cc8-bef1-a0732da9a6b3@194.147.88.91:20116?encryption=none&security=reality&type=tcp&sni=betmenvpn.store&fp=edge&pbk=vKicZlVpd7651wM2KZDhGiltH0Hip9US32q83VQYMiA&sid=c8ac2d3510a3907b&flow=xtls-rprx-vision#%F0%9F%87%A7%F0%9F%87%AC%20BG%20%E2%80%A2%201898ms%20%E2%80%A2%20Reality
