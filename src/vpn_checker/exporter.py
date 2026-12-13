@@ -445,6 +445,7 @@ def export_all(
     out_dir: Path,
     cache_path: Path,
     ru_pool_used: bool = False,
+    ru_pool_status: str = "",
 ) -> dict[str, Any]:
     """Generate Happ subscriptions, country files, stats.json, and report.md."""
     exp_cfg = settings_cfg.get("export", {})
@@ -654,6 +655,11 @@ def export_all(
     stats = {
         "updated_at": now_str,
         "ru_pool_used": ru_pool_used,
+        "ru_pool_status": ru_pool_status or (
+            "Активен (проверено из РФ + 64КБ анти-ТСПУ)"
+            if ru_pool_used
+            else "Прямой сбор из РФ-источников"
+        ),
         "collected_unique": len(all_collected_nodes),
         "tested_xray": len(results),
         "alive_total": len(alive),
@@ -684,7 +690,11 @@ def export_all(
 
 
 def _write_report_md(path: Path, stats: dict[str, Any]) -> None:
-    ru_mode_str = "Да (проверено из РФ + 64КБ анти-ТСПУ)" if stats.get("ru_pool_used") else "Нет (прямой сбор из РФ-источников)"
+    ru_mode_str = stats.get("ru_pool_status") or (
+        "Активен (проверено из РФ + 64КБ анти-ТСПУ)"
+        if stats.get("ru_pool_used")
+        else "Нет (прямой сбор из РФ-источников)"
+    )
     lines = [
         "# Отчёт проверки VPN-конфигов",
         "",

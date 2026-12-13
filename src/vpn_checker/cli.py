@@ -115,16 +115,21 @@ async def run_pipeline(args: argparse.Namespace) -> int:
 
     # --- STAGE 2 (GITHUB) OR FULL STANDALONE RUN ---
     ru_pool_used = False
+    ru_pool_status = "Прямой сбор из РФ-источников (full)"
     nodes = []
     source_stats: dict[str, int] = {}
+    chk_cfg = settings_cfg.get("checker", {})
+    ru_min_alive = int(chk_cfg.get("ru_pool_min_alive", 25))
 
     if args.stage == "github":
         proto_cfg = settings_cfg.get("protocols", {})
         wl_cfg = settings_cfg.get("whitelist_heuristics", {})
-        ru_ttl = float(settings_cfg.get("checker", {}).get("ru_pool_ttl_hours", 12))
-        nodes = load_ru_verified_pool(
+        ru_ttl = float(chk_cfg.get("ru_pool_ttl_hours", 14))
+        ru_min_nodes = int(chk_cfg.get("ru_pool_min_nodes", 30))
+        nodes, ru_pool_status = load_ru_verified_pool(
             ru_pool_path=ru_pool_path,
             ttl_hours=ru_ttl,
+            min_nodes=ru_min_nodes,
             allowed_protocols=set(proto_cfg.get("allowed", ["vless", "hysteria2", "trojan", "vmess"])),
             require_tls_or_reality=bool(proto_cfg.get("require_tls_or_reality", True)),
             wl_suffixes=tuple(wl_cfg.get("sni_suffixes", [])),
@@ -134,7 +139,7 @@ async def run_pipeline(args: argparse.Namespace) -> int:
             ru_pool_used = True
             source_stats = {"ru_verified_pool": len(nodes)}
         else:
-            logging.info("No fresh ru_verified.json found; falling back to curated RU sources.yaml")
+            logging.warning("RU pool failover activated: %s", ru_pool_status)
 
     if not nodes:
         nodes, source_stats = await collect_nodes(sources_cfg, settings_cfg, cache_path)
@@ -151,6 +156,33 @@ async def run_pipeline(args: argparse.Namespace) -> int:
         ru_check_mode=False,
     )
 
+    # Condition 3 of failover: if ru-pool yielded too few surviving nodes, top up from curated RU sources
+    if args.stage == "github" and ru_pool_used:
+        alive_from_ru = sum(1 for r in results if r.alive)
+        if alive_from_ru < ru_min_alive:
+            logging.warning(
+                "Only %d alive nodes survived from ru-pool (< %d); topping up from curated RU sources...",
+                alive_from_ru,
+                ru_min_alive,
+            )
+            fallback_nodes, fb_stats = await collect_nodes(sources_cfg, settings_cfg, cache_path)
+            tested_fps = {n.fingerprint for n in nodes}
+            extra_nodes = [n for n in fallback_nodes if n.fingerprint not in tested_fps]
+            if extra_nodes:
+                extra_results = await check_nodes(
+                    nodes=extra_nodes,
+                    xray_bin=xray_bin,
+                    settings_cfg=settings_cfg,
+                    skip_services=args.skip_services,
+                    ru_check_mode=False,
+                )
+                nodes.extend(extra_nodes)
+                results.extend(extra_results)
+                source_stats.update(fb_stats)
+                ru_pool_status = (
+                    f"Гибрид (из ru-pool выжило {alive_from_ru} < {ru_min_alive} → добор из РФ-источников)"
+                )
+
     stats = export_all(
         results=results,
         all_collected_nodes=nodes,
@@ -159,6 +191,7 @@ async def run_pipeline(args: argparse.Namespace) -> int:
         out_dir=out_dir,
         cache_path=cache_path,
         ru_pool_used=ru_pool_used,
+        ru_pool_status=ru_pool_status,
     )
 
     logging.info("=== SUMMARY (ru_pool=%s) ===", ru_pool_used)

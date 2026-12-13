@@ -85,30 +85,34 @@ async def _fetch_telegram_channel(
 def load_ru_verified_pool(
     ru_pool_path: Path,
     ttl_hours: float,
+    min_nodes: int,
     allowed_protocols: set[str],
     require_tls_or_reality: bool,
     wl_suffixes: tuple[str, ...],
     wl_excludes: tuple[str, ...],
-) -> list[ProxyNode]:
-    """Load Russia-verified proxy nodes produced by Stage 1 (SourceCraft / GitVerse RU runner)."""
+) -> tuple[list[ProxyNode], str]:
+    """Load Russia-verified proxy nodes produced by Stage 1 (SourceCraft / GitVerse RU runner).
+
+    Returns (nodes, status_message). Empty list triggers automatic fallback to curated RU sources.
+    """
     if not ru_pool_path.exists():
-        return []
+        return [], "РЕЗЕРВ (файл ru-pool отсутствует → прямой сбор из РФ-источников)"
     try:
         data = json.loads(ru_pool_path.read_text(encoding="utf-8"))
     except Exception as exc:
         logger.warning("Failed reading RU pool %s: %s", ru_pool_path, exc)
-        return []
+        return [], f"РЕЗЕРВ (ошибка чтения ru-pool: {type(exc).__name__} → прямой сбор)"
 
     updated_at = float(data.get("updated_at", 0))
-    age_hours = (time.time() - updated_at) / 3600.0
+    age_hours = max(0.0, (time.time() - updated_at) / 3600.0)
     if age_hours > ttl_hours:
         logger.warning(
-            "RU verified pool %s is stale (%.1fh old > TTL %.1fh), ignoring",
+            "RU verified pool %s is stale (%.1fh old > TTL %.1fh), switching to fallback",
             ru_pool_path,
             age_hours,
             ttl_hours,
         )
-        return []
+        return [], f"РЕЗЕРВ (ru-pool устарел: {age_hours:.1f}ч > {ttl_hours:.0f}ч → прямой сбор)"
 
     nodes: list[ProxyNode] = []
     seen: set[str] = set()
@@ -130,13 +134,17 @@ def load_ru_verified_pool(
         node.sources.update(entry.get("sources", ["ru_pool"]))
         nodes.append(node)
 
-    logger.info(
-        "Loaded %d Russia-verified nodes from %s (age=%.1fh)",
-        len(nodes),
-        ru_pool_path,
-        age_hours,
-    )
-    return nodes
+    if len(nodes) < min_nodes:
+        logger.warning(
+            "RU verified pool has too few nodes (%d < %d), switching to fallback",
+            len(nodes),
+            min_nodes,
+        )
+        return [], f"РЕЗЕРВ (в ru-pool мало нод: {len(nodes)} < {min_nodes} → прямой сбор)"
+
+    status = f"Активен (возраст {age_hours:.1f}ч, {len(nodes)} нод, 64КБ анти-ТСПУ)"
+    logger.info("Loaded %d Russia-verified nodes from %s (age=%.1fh)", len(nodes), ru_pool_path, age_hours)
+    return nodes, status
 
 
 def load_cached_nodes(
