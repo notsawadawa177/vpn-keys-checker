@@ -625,7 +625,13 @@ def export_all(
         key=lambda r: (-r.socials_score, r.node.dpi_rank, r.latency_ms),
     )
     whitelist_pool = sorted(
-        [r for r in alive if r.node.is_whitelist],
+        [
+            r
+            for r in alive
+            if r.node.is_whitelist
+            and r.country not in ("", "XX")
+            and (r.passed_services_count >= 1 or not r.services)
+        ],
         key=_sort_key_whitelist,
     )
 

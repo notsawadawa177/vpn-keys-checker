@@ -161,6 +161,18 @@ async def _probe_base(port: int, timeout_sec: float) -> tuple[bool, int, str, st
                                     loc = str(geo.get("countryCode", "XX")).upper()
                     except Exception:
                         pass
+                    if loc == "XX":
+                        try:
+                            async with session.get(
+                                "https://ipinfo.io/country",
+                                timeout=aiohttp.ClientTimeout(total=3.0),
+                            ) as geo2:
+                                if geo2.status == 200:
+                                    cc2 = (await geo2.text(errors="ignore")).strip().upper()
+                                    if len(cc2) == 2 and cc2.isalpha():
+                                        loc = cc2
+                        except Exception:
+                            pass
                     return True, latency_ms, ip, loc, ""
                 return False, 99999, "", "XX", f"http_{resp.status}"
     except Exception as exc:
