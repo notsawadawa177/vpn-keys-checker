@@ -1,14 +1,18 @@
 # Основные настройки чекера и генератора подписок под Happ / Xray
 
-# Протоколы, устойчивые к DPI/ТСПУ
+# Только топовые анти-ТСПУ протоколы (Вариант А: без WS-TLS, gRPC-TLS, XHTTP+TLS, VMess)
 protocols:
   allowed:
     - vless
     - hysteria2
-    - trojan
-    - vmess
   # Запрещаем небезопасные транспорты без TLS/Reality (security=none / пустой)
   require_tls_or_reality: true
+  # Для VLESS оставляем строго security=reality (TCP-Reality, XHTTP-Reality, gRPC-Reality)
+  require_reality_for_vless: true
+  allowed_vless_transports:
+    - tcp
+    - xhttp
+    - grpc
   # Токсичные/заблокированные на ТСПУ РФ SNI (Cloudflare ECH, палевные домены и т.д.)
   blocked_sni:
     - cloudflare.com
@@ -23,9 +27,9 @@ protocols:
 # Лимиты и производительность
 checker:
   # Сколько максимум уникальных кандидатов прогонять через Xray за один запуск
-  # (0 = без ограничения; с чистой РФ-базой проверяем почти всё целиком)
-  max_candidates_general: 2000
-  max_candidates_whitelist: 1200
+  # (после чистки 10 мёртвых источников проверяем быстро и с запасом по минутам SourceCraft)
+  max_candidates_general: 1500
+  max_candidates_whitelist: 700
 
   # Минимальный размер скачиваемого чанка (байт) на этапе РФ-чека (--stage ru)
   # 65536 байт (64 КБ) гарантированно ловит 16 КБ-блокировку ТСПУ

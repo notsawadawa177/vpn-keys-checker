@@ -90,6 +90,8 @@ def load_ru_verified_pool(
     require_tls_or_reality: bool,
     wl_suffixes: tuple[str, ...],
     wl_excludes: tuple[str, ...],
+    require_reality_for_vless: bool = False,
+    allowed_vless_transports: set[str] | None = None,
 ) -> tuple[list[ProxyNode], str]:
     """Load Russia-verified proxy nodes produced by Stage 1 (SourceCraft / GitVerse RU runner).
 
@@ -125,6 +127,8 @@ def load_ru_verified_pool(
             wl_suffixes=wl_suffixes,
             wl_excludes=wl_excludes,
             blocked_sni=(),  # Already verified from inside Russia!
+            require_reality_for_vless=require_reality_for_vless,
+            allowed_vless_transports=allowed_vless_transports,
         )
         if not node or node.fingerprint in seen:
             continue
@@ -155,6 +159,8 @@ def load_cached_nodes(
     wl_suffixes: tuple[str, ...],
     wl_excludes: tuple[str, ...],
     blocked_sni: tuple[str, ...] = (),
+    require_reality_for_vless: bool = False,
+    allowed_vless_transports: set[str] | None = None,
 ) -> dict[str, ProxyNode]:
     """Load recently alive nodes from cache so temporary source outages don't lose them."""
     if not cache_path.exists():
@@ -182,6 +188,8 @@ def load_cached_nodes(
             wl_suffixes=wl_suffixes,
             wl_excludes=wl_excludes,
             blocked_sni=blocked_sni,
+            require_reality_for_vless=require_reality_for_vless,
+            allowed_vless_transports=allowed_vless_transports,
         )
         if not node:
             continue
@@ -203,8 +211,11 @@ async def collect_nodes(
 ) -> tuple[list[ProxyNode], dict[str, int]]:
     """Collect, parse, filter, and deduplicate proxy nodes from all configured sources."""
     proto_cfg = settings_cfg.get("protocols", {})
-    allowed_protocols = set(proto_cfg.get("allowed", ["vless", "hysteria2", "trojan", "vmess"]))
+    allowed_protocols = set(proto_cfg.get("allowed", ["vless", "hysteria2"]))
     require_tls = bool(proto_cfg.get("require_tls_or_reality", True))
+    require_reality_vless = bool(proto_cfg.get("require_reality_for_vless", False))
+    raw_vless_tr = proto_cfg.get("allowed_vless_transports")
+    allowed_vless_tr = set(raw_vless_tr) if raw_vless_tr else None
 
     wl_cfg = settings_cfg.get("whitelist_heuristics", {})
     wl_suffixes = tuple(wl_cfg.get("sni_suffixes", []))
@@ -225,6 +236,8 @@ async def collect_nodes(
         wl_suffixes=wl_suffixes,
         wl_excludes=wl_excludes,
         blocked_sni=blocked_sni,
+        require_reality_for_vless=require_reality_vless,
+        allowed_vless_transports=allowed_vless_tr,
     )
 
     source_stats: dict[str, int] = {}
@@ -278,6 +291,8 @@ async def collect_nodes(
                 wl_excludes=wl_excludes,
                 # Do not discard curated Russian whitelist keys by generic SNI heuristics
                 blocked_sni=() if is_wl_src else blocked_sni,
+                require_reality_for_vless=require_reality_vless,
+                allowed_vless_transports=allowed_vless_tr,
             )
             if not node:
                 continue

@@ -176,6 +176,8 @@ def parse_uri(
     wl_suffixes: tuple[str, ...] = (),
     wl_excludes: tuple[str, ...] = (),
     blocked_sni: tuple[str, ...] = (),
+    require_reality_for_vless: bool = False,
+    allowed_vless_transports: set[str] | None = None,
 ) -> ProxyNode | None:
     """Parse and validate a single proxy share URI into a ProxyNode."""
     clean_uri = _strip_fragment(uri)
@@ -198,7 +200,12 @@ def parse_uri(
         )
     elif protocol == "vless":
         node = _parse_vless(
-            clean_uri, require_tls_or_reality, wl_suffixes, wl_excludes
+            clean_uri,
+            require_tls_or_reality,
+            wl_suffixes,
+            wl_excludes,
+            require_reality=require_reality_for_vless,
+            allowed_transports=allowed_vless_transports,
         )
     elif protocol == "trojan":
         node = _parse_trojan(
@@ -219,15 +226,18 @@ def _parse_vless(
     require_tls_or_reality: bool,
     wl_suffixes: tuple[str, ...],
     wl_excludes: tuple[str, ...],
+    require_reality: bool = False,
+    allowed_transports: set[str] | None = None,
 ) -> ProxyNode | None:
     try:
         parsed = urlsplit(clean_uri)
+        raw_port = parsed.port
     except ValueError:
         return None
 
     uuid = unquote(parsed.username or "").strip()
     host = (parsed.hostname or "").strip()
-    port = _parse_port(parsed.port)
+    port = _parse_port(raw_port)
     if not uuid or not port or not _is_valid_public_host(host):
         return None
 
@@ -238,6 +248,8 @@ def _parse_vless(
     if not security:
         security = "none"
 
+    if require_reality and security != "reality":
+        return None
     if require_tls_or_reality and security not in ("reality", "tls"):
         return None
 
@@ -246,7 +258,8 @@ def _parse_vless(
         transport = "xhttp"
     if transport == "raw":
         transport = "tcp"
-    if transport not in ("tcp", "ws", "grpc", "xhttp", "httpupgrade"):
+    valid_transports = allowed_transports or {"tcp", "ws", "grpc", "xhttp", "httpupgrade"}
+    if transport not in valid_transports:
         return None
 
     sni = _get_q(qs, "sni") or _get_q(qs, "peer") or _get_q(qs, "host")
@@ -311,12 +324,13 @@ def _parse_trojan(
 ) -> ProxyNode | None:
     try:
         parsed = urlsplit(clean_uri)
+        raw_port = parsed.port
     except ValueError:
         return None
 
     password = unquote(parsed.username or "").strip()
     host = (parsed.hostname or "").strip()
-    port = _parse_port(parsed.port)
+    port = _parse_port(raw_port)
     if not password or not port or not _is_valid_public_host(host):
         return None
 

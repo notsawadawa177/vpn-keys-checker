@@ -1,9 +1,9 @@
-# Только респектовые РФ-ориентированные источники (без глобальных свалок и иранских каналов)
-# priority: 1 — проверенные авторами изнутри РФ сборники (идут первыми)
-# priority: 2 — профильные РФ/протокольные списки (Hysteria2, Trojan, XHTTP, WL-добор)
+# Очищенная база источников под топовые протоколы (VLESS Reality / XHTTP-Reality / gRPC-Reality / Hysteria2)
+# priority: 1 — проверенные по живому рейтингу РФ-лидеры
+# priority: 2 — добор свежих Reality и Hysteria2 (кураторские и протокольные фиды)
 
 general:
-  # --- Priority 1: Золотая РФ-база (реальная проверка под ТСПУ) ---
+  # --- Priority 1: Доказавшие эффективность РФ-источники ---
   - name: igareck_vless_rus
     type: github_raw
     priority: 1
@@ -14,53 +14,63 @@ general:
     priority: 1
     url: https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS_mobile.txt
 
-  - name: wlunlocker_vpn1
+  - name: aviamasters_verified
     type: github_raw
     priority: 1
-    url: https://raw.githubusercontent.com/wlunlocker/vpn-configs/main/blacklist_vpn1.txt
+    url: https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/verified_configs.txt
 
   - name: wlunlocker_vpn2
     type: github_raw
     priority: 1
     url: https://raw.githubusercontent.com/wlunlocker/vpn-configs/main/blacklist_vpn2.txt
 
-  - name: aviamasters_verified
-    type: github_raw
-    priority: 1
-    url: https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/verified_configs.txt
-
   - name: vsvavan2_rkn
     type: github_raw
     priority: 1
     url: https://raw.githubusercontent.com/vsvavan2/vpn-config-rkn/main/output/all_working_keys.txt
 
-  # --- Priority 2: Профильные РФ-протоколы (без многотысячных свалок) ---
   - name: subzio_hysteria2
     type: github_raw
-    priority: 2
+    priority: 1
     url: https://raw.githubusercontent.com/Subzio/subzio/main/HYSTERIA2.txt
-
-  - name: subzio_trojan
-    type: github_raw
-    priority: 2
-    url: https://raw.githubusercontent.com/Subzio/subzio/main/TROJAN.txt
 
   - name: subzio_xhttp
     type: github_raw
-    priority: 2
+    priority: 1
     url: https://raw.githubusercontent.com/Subzio/subzio/main/XHTTP.txt
 
-  - name: rabbitproxy_lite
+  # --- Priority 2: Новые свежие Reality и Hysteria2 источники ---
+  - name: nikita29a_mirror1
     type: github_raw
     priority: 2
-    url: https://raw.githubusercontent.com/MrRabbitson/RabbitProxyZ-proxy-list/main/lite.txt
+    url: https://raw.githubusercontent.com/nikita29a/FreeProxyList/main/mirror/1.txt
+
+  - name: matin_hy2
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/hysteria2.txt
+
+  - name: alirewa_sub1
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/Alirewa/V2ray-Configs/main/sub1.txt
+
+  - name: radikal_top100
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt
 
 whitelist:
-  # --- Priority 1: Проверенные источники обхода «Белых списков» РФ ---
-  - name: igareck_white_cidr_checked
+  # --- Priority 1: Доказавшие эффективность источники «Белых списков» РФ ---
+  - name: rjsxrd_bypass_all
     type: github_raw
     priority: 1
-    url: https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/WHITE-CIDR-RU-checked.txt
+    url: https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-all.txt
+
+  - name: zieng2_wl
+    type: github_raw
+    priority: 1
+    url: https://raw.githubusercontent.com/zieng2/wl/main/vless_universal.txt
 
   - name: igareck_white_cidr_all
     type: github_raw
@@ -72,48 +82,7 @@ whitelist:
     priority: 1
     url: https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/Vless-Reality-White-Lists-Rus-Mobile.txt
 
-  - name: zieng2_wl
-    type: github_raw
-    priority: 1
-    url: https://raw.githubusercontent.com/zieng2/wl/main/vless_universal.txt
-
-  - name: wlunlocker_cidr1_ru
-    type: github_raw
-    priority: 1
-    url: https://raw.githubusercontent.com/wlunlocker/vpn-configs/main/whitelist_cidr1_ru.txt
-
-  - name: wlunlocker_cidr2_ru
-    type: github_raw
-    priority: 1
-    url: https://raw.githubusercontent.com/wlunlocker/vpn-configs/main/whitelist_cidr2_ru.txt
-
-  - name: wlunlocker_cidr3_eu
-    type: github_raw
-    priority: 1
-    url: https://raw.githubusercontent.com/wlunlocker/vpn-configs/main/whitelist_cidr3_eu.txt
-
-  - name: rjsxrd_bypass_all
-    type: github_raw
-    priority: 1
-    url: https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-all.txt
-
   - name: aviamasters_ru
     type: github_raw
     priority: 1
     url: https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/ru_configs.txt
-
-  # --- Priority 2: Дополнительные WL-сборники ---
-  - name: rabbitproxy_whitelist
-    type: github_raw
-    priority: 2
-    url: https://raw.githubusercontent.com/MrRabbitson/RabbitProxyZ-proxy-list/main/whitelists.txt
-
-  - name: void_bypass
-    type: github_raw
-    priority: 2
-    url: https://raw.githubusercontent.com/VOID-Anonymity/V.O.I.D-VPN_Bypass/main/url_work.txt
-
-  - name: byewhitelists2
-    type: github_raw
-    priority: 2
-    url: https://raw.githubusercontent.com/ByeWhiteLists/ByeWhiteLists2/main/ByeWhiteLists2.txt
