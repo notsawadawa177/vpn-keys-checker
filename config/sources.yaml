@@ -45,6 +45,11 @@ general:
     priority: 2
     url: https://raw.githubusercontent.com/nikita29a/FreeProxyList/main/mirror/1.txt
 
+  - name: nikita29a_mirror3
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/nikita29a/FreeProxyList/main/mirror/3.txt
+
   - name: matin_hy2
     type: github_raw
     priority: 2
