@@ -13,9 +13,6 @@ on:
         - ru-vpn-check
       cron: "5 */3 * * *"
       description: "Отсев рабочих в РФ VPN-ключей каждые 3 часа"
-  workflow_dispatch:
-    - workflows:
-        - ru-vpn-check
 
 workflows:
   ru-vpn-check:
