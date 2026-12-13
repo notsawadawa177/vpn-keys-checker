@@ -437,6 +437,99 @@ def export_ru_pool(
     return payload
 
 
+def _update_source_history(
+    history_path: Path,
+    current_by_source: dict[str, dict[str, int]],
+    configured_sources: list[str],
+    ru_pool_used: bool,
+    window_days: int = 7,
+) -> tuple[int, dict[str, dict[str, Any]]]:
+    """Append current run source metrics to 7-day rolling history and compute summary stats."""
+    now = time.time()
+    cutoff = now - window_days * 86400
+    entries: list[dict[str, Any]] = []
+
+    if history_path.exists():
+        try:
+            old = json.loads(history_path.read_text(encoding="utf-8"))
+            for item in old.get("runs", []):
+                if float(item.get("ts", 0)) >= cutoff:
+                    entries.append(item)
+        except Exception:
+            pass
+
+    entries.append(
+        {
+            "ts": now,
+            "ru_pool": ru_pool_used,
+            "sources": current_by_source,
+        }
+    )
+
+    history_path.parent.mkdir(parents=True, exist_ok=True)
+    history_path.write_text(
+        json.dumps({"updated_at": now, "runs": entries}, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+
+    all_names = sorted(
+        set(configured_sources)
+        | set(current_by_source.keys())
+        | {s for e in entries for s in (e.get("sources") or {}).keys()}
+    )
+    total_runs = len(entries)
+    summary: dict[str, dict[str, Any]] = {}
+
+    for name in all_names:
+        cur = current_by_source.get(name, {})
+        alive_vals = [int((e.get("sources") or {}).get(name, {}).get("alive", 0)) for e in entries]
+        uni_vals = [int((e.get("sources") or {}).get(name, {}).get("universal", 0)) for e in entries]
+        wl_vals = [int((e.get("sources") or {}).get(name, {}).get("wl", 0)) for e in entries]
+        all_vals = [int((e.get("sources") or {}).get(name, {}).get("in_all", 0)) for e in entries]
+
+        avg_alive = round(sum(alive_vals) / total_runs, 1)
+        avg_uni = round(sum(uni_vals) / total_runs, 1)
+        avg_wl = round(sum(wl_vals) / total_runs, 1)
+        avg_all = round(sum(all_vals) / total_runs, 1)
+        max_alive = max(alive_vals) if alive_vals else 0
+
+        if max_alive == 0 and total_runs >= 6:
+            badge = "🔴 0 за 7д"
+        elif max_alive == 0:
+            badge = "⚪ 0 пока"
+        elif avg_all >= 3.0 or avg_alive >= 15.0:
+            badge = "🟢 Топ"
+        else:
+            badge = "🟡 Норм"
+
+        summary[name] = {
+            "cur_alive": int(cur.get("alive", 0)),
+            "cur_in_all": int(cur.get("in_all", 0)),
+            "cur_universal": int(cur.get("universal", 0)),
+            "cur_wl": int(cur.get("wl", 0)),
+            "avg_alive_7d": avg_alive,
+            "avg_universal_7d": avg_uni,
+            "avg_wl_7d": avg_wl,
+            "avg_in_all_7d": avg_all,
+            "max_alive_7d": max_alive,
+            "status": badge,
+        }
+
+    # Order best sources first
+    ordered = dict(
+        sorted(
+            summary.items(),
+            key=lambda kv: (
+                -kv[1]["avg_in_all_7d"],
+                -kv[1]["avg_alive_7d"],
+                -kv[1]["cur_alive"],
+                kv[0],
+            ),
+        )
+    )
+    return total_runs, ordered
+
+
 def export_all(
     results: list[CheckResult],
     all_collected_nodes: list[ProxyNode],
@@ -446,6 +539,8 @@ def export_all(
     cache_path: Path,
     ru_pool_used: bool = False,
     ru_pool_status: str = "",
+    configured_sources: list[str] | None = None,
+    history_path: Path | None = None,
 ) -> dict[str, Any]:
     """Generate Happ subscriptions, country files, stats.json, and report.md."""
     exp_cfg = settings_cfg.get("export", {})
@@ -651,6 +746,50 @@ def export_all(
         for svc in ("youtube", "gemini", "chatgpt", "instagram", "discord", "twitch")
     }
 
+    # Per-source effectiveness (current run + 7-day rolling average)
+    cfg_src_list = list(configured_sources or [])
+    src_names = set(cfg_src_list)
+    for r in alive:
+        src_names.update(s for s in r.node.sources if s not in ("cache", "ru_pool"))
+
+    uni_fps = {r.node.fingerprint for r in universal_pool}
+    yt_fps = {r.node.fingerprint for r in youtube_pool}
+    ai_fps = {r.node.fingerprint for r in ai_pool}
+    wl_fps = {r.node.fingerprint for r in whitelist_pool}
+
+    current_by_source: dict[str, dict[str, int]] = {
+        s: {"alive": 0, "universal": 0, "yt": 0, "ai": 0, "wl": 0, "in_all": 0}
+        for s in src_names
+    }
+    for r in alive:
+        fp = r.node.fingerprint
+        for s in r.node.sources:
+            if s in ("cache", "ru_pool"):
+                continue
+            bucket = current_by_source.setdefault(
+                s, {"alive": 0, "universal": 0, "yt": 0, "ai": 0, "wl": 0, "in_all": 0}
+            )
+            bucket["alive"] += 1
+            if fp in uni_fps:
+                bucket["universal"] += 1
+            if fp in yt_fps:
+                bucket["yt"] += 1
+            if fp in ai_fps:
+                bucket["ai"] += 1
+            if fp in wl_fps:
+                bucket["wl"] += 1
+            if fp in used_fps:
+                bucket["in_all"] += 1
+
+    hist_file = history_path or (cache_path.parent / "source_history.json")
+    history_runs_7d, source_leaderboard = _update_source_history(
+        history_path=hist_file,
+        current_by_source=current_by_source,
+        configured_sources=cfg_src_list,
+        ru_pool_used=ru_pool_used,
+        window_days=7,
+    )
+
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     stats = {
         "updated_at": now_str,
@@ -679,6 +818,8 @@ def export_all(
         "countries_all": dict(country_counts.most_common()),
         "countries_exported": exported_countries,
         "sources": source_stats,
+        "history_runs_7d": history_runs_7d,
+        "source_leaderboard": source_leaderboard,
     }
 
     (out_dir / "stats.json").write_text(
@@ -751,5 +892,22 @@ def _write_report_md(path: Path, stats: dict[str, Any]) -> None:
     )
     for tr, cnt in stats["transports"].items():
         lines.append(f"| {tr} | {cnt} |")
+
+    lb = stats.get("source_leaderboard") or {}
+    if lb:
+        runs_7d = stats.get("history_runs_7d", 1)
+        lines.extend(
+            [
+                "",
+                f"## Рейтинг источников (сейчас и среднее за 7 дней — {runs_7d} прогонов)",
+                "| Источник | Сейчас (жив / all.txt) | Ср. живых (7д) | Ср. Универсал (7д) | Ср. WL (7д) | Ср. в all.txt (7д) | Статус |",
+                "|---|---|---|---|---|---|---|",
+            ]
+        )
+        for name, m in lb.items():
+            lines.append(
+                f"| `{name}` | {m['cur_alive']} / {m['cur_in_all']} | {m['avg_alive_7d']} | "
+                f"{m['avg_universal_7d']} | {m['avg_wl_7d']} | {m['avg_in_all_7d']} | {m['status']} |"
+            )
 
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")

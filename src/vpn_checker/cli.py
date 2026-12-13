@@ -183,6 +183,13 @@ async def run_pipeline(args: argparse.Namespace) -> int:
                     f"Гибрид (из ru-pool выжило {alive_from_ru} < {ru_min_alive} → добор из РФ-источников)"
                 )
 
+    configured_sources = [
+        str(s["name"])
+        for bucket in ("general", "whitelist")
+        for s in (sources_cfg.get(bucket) or [])
+        if isinstance(s, dict) and s.get("name")
+    ]
+
     stats = export_all(
         results=results,
         all_collected_nodes=nodes,
@@ -192,6 +199,8 @@ async def run_pipeline(args: argparse.Namespace) -> int:
         cache_path=cache_path,
         ru_pool_used=ru_pool_used,
         ru_pool_status=ru_pool_status,
+        configured_sources=configured_sources,
+        history_path=root / "cache" / "source_history.json",
     )
 
     logging.info("=== SUMMARY (ru_pool=%s) ===", ru_pool_used)

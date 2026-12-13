@@ -55,6 +55,7 @@ jobs:
           if git ls-remote --exit-code --heads origin subs >/dev/null 2>&1; then
             git fetch --depth=1 origin subs
             git show FETCH_HEAD:alive_cache.json > cache/alive_cache.json 2>/dev/null || true
+            git show FETCH_HEAD:source_history.json > cache/source_history.json 2>/dev/null || true
           fi
           if git ls-remote --exit-code --heads origin ru-pool >/dev/null 2>&1; then
             git fetch --depth=1 origin ru-pool
@@ -79,6 +80,9 @@ jobs:
           cp -r output/* "$TMP_PUB/"
           if [ -f cache/alive_cache.json ]; then
             cp cache/alive_cache.json "$TMP_PUB/alive_cache.json"
+          fi
+          if [ -f cache/source_history.json ]; then
+            cp cache/source_history.json "$TMP_PUB/source_history.json"
           fi
 
           cd "$TMP_PUB"
