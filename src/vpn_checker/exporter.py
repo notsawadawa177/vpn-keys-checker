@@ -199,14 +199,38 @@ def attach_label_to_uri(node: ProxyNode, label: str) -> str:
     return f"{base_uri}#{encoded_label}"
 
 
-def _happ_header(title: str, update_interval_hours: int) -> list[str]:
+def _happ_header(
+    title: str,
+    update_interval_hours: int,
+    announce: str = "",
+    support_url: str = "",
+) -> list[str]:
     title_b64 = base64.b64encode(title.encode("utf-8")).decode("ascii")
-    return [
+    lines = [
         f"#profile-title: base64:{title_b64}",
         f"#profile-update-interval: {update_interval_hours}",
-        "#subscription-userinfo: upload=0; download=0; total=107374182400000; expire=0",
-        "#support-url: https://github.com",
+        # total=0 designates unlimited traffic in Happ / V2Ray clients
+        "#subscription-userinfo: upload=0; download=0; total=0; expire=0",
     ]
+    if announce:
+        ann_b64 = base64.b64encode(announce.encode("utf-8")).decode("ascii")
+        lines.append(f"#announce: base64:{ann_b64}")
+    if support_url:
+        lines.append(f"#support-url: {support_url}")
+        lines.append(f"#profile-web-page-url: {support_url}")
+    return lines
+
+
+def _format_profile_title(brand: str, suffix: str, fallback_suffix: str = "") -> str:
+    """Keep Happ #profile-title within the 25-character UI limit."""
+    title = f"{brand} • {suffix}" if brand else suffix
+    if len(title) <= 25:
+        return title
+    if fallback_suffix:
+        alt = f"{brand} • {fallback_suffix}" if brand else fallback_suffix
+        if len(alt) <= 25:
+            return alt
+    return title[:25].rstrip()
 
 
 # Well-known public decoy SNIs legitimately reused by unrelated independent servers
@@ -307,9 +331,11 @@ def _write_subscription(
     title: str,
     lines: list[str],
     update_interval_hours: int,
+    announce: str = "",
+    support_url: str = "",
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    header = _happ_header(title, update_interval_hours)
+    header = _happ_header(title, update_interval_hours, announce=announce, support_url=support_url)
     content = "\n".join(header + lines) + "\n"
     path.write_text(content, encoding="utf-8")
 
@@ -544,6 +570,9 @@ def export_all(
 ) -> dict[str, Any]:
     """Generate Happ subscriptions, country files, stats.json, and report.md."""
     exp_cfg = settings_cfg.get("export", {})
+    brand = str(exp_cfg.get("brand_name", "FreeGate")).strip()
+    announce = str(exp_cfg.get("announce", "")).strip()
+    support_url = str(exp_cfg.get("support_url", "")).strip()
     update_hours = int(exp_cfg.get("update_interval_hours", 1))
     cat_limit = int(exp_cfg.get("category_limit", 120))
     country_limit = int(exp_cfg.get("country_limit", 100))
@@ -659,36 +688,53 @@ def export_all(
     wl_out = _diversify_pool(whitelist_pool, cat_limit, max_sub_cat, max_farm_all * 2)
 
     # Write main subscriptions
-    _write_subscription(out_dir / "all.txt", "VPN Checker • Всё сразу", all_lines, update_hours)
+    _write_subscription(
+        out_dir / "all.txt",
+        _format_profile_title(brand, "Всё сразу"),
+        all_lines,
+        update_hours,
+        announce=announce,
+        support_url=support_url,
+    )
     _write_subscription(
         out_dir / "universal.txt",
-        "VPN Checker • Универсал",
+        _format_profile_title(brand, "Универсал"),
         [attach_label_to_uri(r.node, format_node_label(r)) for r in uni_out],
         update_hours,
+        announce=announce,
+        support_url=support_url,
     )
     _write_subscription(
         out_dir / "youtube.txt",
-        "VPN Checker • YouTube",
+        _format_profile_title(brand, "YouTube"),
         [attach_label_to_uri(r.node, format_node_label(r)) for r in yt_out],
         update_hours,
+        announce=announce,
+        support_url=support_url,
     )
     _write_subscription(
         out_dir / "ai.txt",
-        "VPN Checker • Нейросети (AI)",
+        _format_profile_title(brand, "Нейросети", "AI"),
         [attach_label_to_uri(r.node, format_node_label(r)) for r in ai_out],
         update_hours,
+        announce=announce,
+        support_url=support_url,
     )
     _write_subscription(
         out_dir / "socials.txt",
-        "VPN Checker • Соцсети",
+        _format_profile_title(brand, "Соцсети"),
         [attach_label_to_uri(r.node, format_node_label(r)) for r in soc_out],
         update_hours,
+        announce=announce,
+        support_url=support_url,
     )
     _write_subscription(
         out_dir / "whitelist.txt",
-        "VPN Checker • Белые списки",
+        _format_profile_title(brand, "Белые списки", "WL"),
         [attach_label_to_uri(r.node, format_node_label(r, prefix="WL")) for r in wl_out],
         update_hours,
+        announce=announce,
+        support_url=support_url,
     )
 
     # Optional fallback list of trusted WL-source nodes that failed from US runner (possible RU-only ingress)
@@ -708,9 +754,11 @@ def export_all(
         unverified_wl_count = len(unverified_lines)
         _write_subscription(
             out_dir / "whitelist_unverified.txt",
-            "VPN Checker • Белые списки (Резерв РФ)",
+            _format_profile_title(brand, "WL Резерв"),
             unverified_lines,
             update_hours,
+            announce=announce,
+            support_url=support_url,
         )
 
     # Clean stale country files and write fresh ones for countries with >= country_min nodes
@@ -727,9 +775,11 @@ def export_all(
         cname = COUNTRY_NAMES_RU.get(cc, cc)
         _write_subscription(
             countries_dir / f"{cc.lower()}.txt",
-            f"VPN Checker • {country_flag(cc)} {cname}",
+            _format_profile_title(brand, f"{country_flag(cc)} {cname}", f"{country_flag(cc)} {cc}"),
             [attach_label_to_uri(r.node, format_node_label(r)) for r in selected],
             update_hours,
+            announce=announce,
+            support_url=support_url,
         )
         exported_countries[cc] = len(selected)
 
