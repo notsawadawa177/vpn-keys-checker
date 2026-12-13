@@ -54,6 +54,12 @@ def country_flag(code: str) -> str:
 
 
 def _service_badges(res: CheckResult) -> str:
+    all_six = all(
+        res.services.get(k)
+        for k in ("youtube", "gemini", "chatgpt", "instagram", "discord", "twitch")
+    )
+    if all_six:
+        return "ALL"
     badges: list[str] = []
     if res.services.get("youtube"):
         badges.append("YT")
@@ -73,11 +79,13 @@ def _service_badges(res: CheckResult) -> str:
 
 
 def format_node_label(res: CheckResult, prefix: str = "") -> str:
+    """Compact Happ display name without fake runner ping (Happ shows real device ping)."""
     flag = country_flag(res.country)
     cc = res.country if res.country != "XX" else "??"
-    parts = [f"{flag} {cc}", f"{res.latency_ms}ms", res.node.transport_label]
+    parts = [f"{flag} {cc}", res.node.transport_label]
     badges = _service_badges(res)
-    if badges:
+    # In [Универсал] the prefix already implies all services work
+    if badges and not (prefix == "Универсал" and badges == "ALL"):
         parts.append(badges)
     body = " • ".join(parts)
     if prefix:
@@ -382,6 +390,53 @@ def save_alive_cache(
     logger.info("Saved %d alive nodes to cache %s", len(merged), cache_path)
 
 
+def export_ru_pool(
+    results: list[CheckResult],
+    out_dir: Path,
+) -> dict[str, Any]:
+    """Export Stage-1 Russia-verified nodes for Stage-2 GitHub service checks."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    alive = [r for r in results if r.alive]
+    alive.sort(key=lambda r: (r.node.source_priority, r.node.dpi_rank, r.latency_ms))
+
+    now = time.time()
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    nodes_payload = []
+    txt_lines = []
+    for res in alive:
+        n = res.node
+        clean_uri = _build_canonical_happ_uri(n) if n.protocol in ("vless", "trojan") else n.raw_uri
+        nodes_payload.append(
+            {
+                "fingerprint": n.fingerprint,
+                "raw_uri": clean_uri,
+                "is_whitelist_source": n.is_whitelist_source,
+                "source_priority": n.source_priority,
+                "sources": sorted(n.sources),
+                "ru_latency_ms": res.latency_ms,
+            }
+        )
+        txt_lines.append(clean_uri)
+
+    payload = {
+        "updated_at": now,
+        "updated_at_utc": now_str,
+        "tested_xray": len(results),
+        "ru_alive": len(alive),
+        "nodes": nodes_payload,
+    }
+    (out_dir / "ru_verified.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    (out_dir / "ru_verified.txt").write_text(
+        "\n".join(txt_lines) + ("\n" if txt_lines else ""),
+        encoding="utf-8",
+    )
+    logger.info("Exported %d RU-verified nodes to %s", len(alive), out_dir / "ru_verified.json")
+    return payload
+
+
 def export_all(
     results: list[CheckResult],
     all_collected_nodes: list[ProxyNode],
@@ -389,6 +444,7 @@ def export_all(
     settings_cfg: dict[str, Any],
     out_dir: Path,
     cache_path: Path,
+    ru_pool_used: bool = False,
 ) -> dict[str, Any]:
     """Generate Happ subscriptions, country files, stats.json, and report.md."""
     exp_cfg = settings_cfg.get("export", {})
@@ -597,6 +653,7 @@ def export_all(
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     stats = {
         "updated_at": now_str,
+        "ru_pool_used": ru_pool_used,
         "collected_unique": len(all_collected_nodes),
         "tested_xray": len(results),
         "alive_total": len(alive),
@@ -627,10 +684,12 @@ def export_all(
 
 
 def _write_report_md(path: Path, stats: dict[str, Any]) -> None:
+    ru_mode_str = "Да (проверено из РФ + 64КБ анти-ТСПУ)" if stats.get("ru_pool_used") else "Нет (прямой сбор из РФ-источников)"
     lines = [
         "# Отчёт проверки VPN-конфигов",
         "",
         f"**Обновлено:** `{stats['updated_at']}`",
+        f"**Двухэтапный РФ-фильтр (`ru-pool`):** {ru_mode_str}",
         "",
         "## Сводка",
         f"- Уникальных валидных собрано: **{stats['collected_unique']}**",

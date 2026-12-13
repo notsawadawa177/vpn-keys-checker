@@ -1,0 +1,48 @@
+# Stage 1 (РФ-чек на Yandex SourceCraft — 1000 бесплатных минут/мес)
+# Запускается каждые 3 часа (~2-3 мин за прогон = ~700 мин/мес),
+# проверяет серверы из РФ через Xray-core + 64 КБ тест против 16 КБ-блокировки ТСПУ
+# и пушит живые в GitHub-ветку `ru-pool` (триггерит GitHub Actions автоматически).
+#
+# Настройка в SourceCraft:
+# 1. Создайте/импортируйте репозиторий на https://sourcecraft.dev
+# 2. В настройках репозитория добавьте секрет `GH_TOKEN` (GitHub Personal Access Token с правом Contents: Read and write)
+
+on:
+  schedule:
+    - workflows:
+        - ru-vpn-check
+      cron: "5 */3 * * *"
+      description: "Отсев рабочих в РФ VPN-ключей каждые 3 часа"
+  workflow_dispatch:
+    - workflows:
+        - ru-vpn-check
+
+workflows:
+  ru-vpn-check:
+    tasks:
+      - name: check-from-russia
+        cubes:
+          - name: run-ru-precheck
+            image: docker.io/library/python:3.12-slim
+            env:
+              GH_TOKEN: ${{ secrets.GH_TOKEN }}
+              GH_REPO: notsawadawa177/vpn-keys-checker
+            script:
+              - apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
+              - pip install --no-cache-dir -r requirements.txt
+              - python run.py --stage ru
+              - |
+                if [ ! -s output/ru_verified.txt ]; then
+                  echo "No RU-verified nodes found; skipping push to avoid wiping previous pool"
+                  exit 0
+                fi
+                TMP_PUB=$(mktemp -d)
+                cp output/ru_verified.json output/ru_verified.txt "$TMP_PUB/"
+                cd "$TMP_PUB"
+                git init -b ru-pool
+                git config user.name "ru-checker[bot]"
+                git config user.email "ru-checker@users.noreply.github.com"
+                git add -A
+                git commit -m "RU verified pool: $(date -u +'%Y-%m-%d %H:%M UTC')"
+                git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git"
+                git push --force origin ru-pool

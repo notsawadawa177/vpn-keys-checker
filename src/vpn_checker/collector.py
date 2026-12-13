@@ -82,6 +82,63 @@ async def _fetch_telegram_channel(
     return uris
 
 
+def load_ru_verified_pool(
+    ru_pool_path: Path,
+    ttl_hours: float,
+    allowed_protocols: set[str],
+    require_tls_or_reality: bool,
+    wl_suffixes: tuple[str, ...],
+    wl_excludes: tuple[str, ...],
+) -> list[ProxyNode]:
+    """Load Russia-verified proxy nodes produced by Stage 1 (SourceCraft / GitVerse RU runner)."""
+    if not ru_pool_path.exists():
+        return []
+    try:
+        data = json.loads(ru_pool_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        logger.warning("Failed reading RU pool %s: %s", ru_pool_path, exc)
+        return []
+
+    updated_at = float(data.get("updated_at", 0))
+    age_hours = (time.time() - updated_at) / 3600.0
+    if age_hours > ttl_hours:
+        logger.warning(
+            "RU verified pool %s is stale (%.1fh old > TTL %.1fh), ignoring",
+            ru_pool_path,
+            age_hours,
+            ttl_hours,
+        )
+        return []
+
+    nodes: list[ProxyNode] = []
+    seen: set[str] = set()
+    for entry in data.get("nodes", []):
+        raw_uri = entry.get("raw_uri", "")
+        node = parse_uri(
+            raw_uri,
+            allowed_protocols=allowed_protocols,
+            require_tls_or_reality=require_tls_or_reality,
+            wl_suffixes=wl_suffixes,
+            wl_excludes=wl_excludes,
+            blocked_sni=(),  # Already verified from inside Russia!
+        )
+        if not node or node.fingerprint in seen:
+            continue
+        seen.add(node.fingerprint)
+        node.is_whitelist_source = bool(entry.get("is_whitelist_source", False))
+        node.source_priority = int(entry.get("source_priority", 1))
+        node.sources.update(entry.get("sources", ["ru_pool"]))
+        nodes.append(node)
+
+    logger.info(
+        "Loaded %d Russia-verified nodes from %s (age=%.1fh)",
+        len(nodes),
+        ru_pool_path,
+        age_hours,
+    )
+    return nodes
+
+
 def load_cached_nodes(
     cache_path: Path,
     ttl_hours: float,
@@ -204,18 +261,19 @@ async def collect_nodes(
         total_raw += len(uris)
         accepted = 0
         for uri in uris:
+            is_wl_src = bucket == "whitelist"
             node = parse_uri(
                 uri,
                 allowed_protocols=allowed_protocols,
                 require_tls_or_reality=require_tls,
                 wl_suffixes=wl_suffixes,
                 wl_excludes=wl_excludes,
-                blocked_sni=blocked_sni,
+                # Do not discard curated Russian whitelist keys by generic SNI heuristics
+                blocked_sni=() if is_wl_src else blocked_sni,
             )
             if not node:
                 continue
             accepted += 1
-            is_wl_src = bucket == "whitelist"
             existing = nodes_by_fp.get(node.fingerprint)
             if existing:
                 existing.sources.add(name)

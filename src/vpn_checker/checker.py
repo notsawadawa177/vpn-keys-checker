@@ -86,6 +86,40 @@ def _make_proxy_session(port: int, timeout_sec: float) -> aiohttp.ClientSession:
     )
 
 
+async def _probe_ru_payload(
+    port: int,
+    timeout_sec: float,
+    min_bytes: int = 65536,
+) -> tuple[bool, int, str, str, str]:
+    """Russia Stage-1 probe: verify tunnel transfers >= 64KB to defeat TSPU 16KB throttling."""
+    t0 = time.perf_counter()
+    # Endpoints that reliably serve >= 64KB over HTTPS through any working tunnel
+    test_urls = (
+        f"https://speed.cloudflare.com/__down?bytes={min_bytes}",
+        "https://raw.githubusercontent.com/XTLS/Xray-core/main/README.md",
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    )
+    try:
+        async with _make_proxy_session(port, max(timeout_sec, 6.0)) as session:
+            for url in test_urls:
+                try:
+                    t_req = time.perf_counter()
+                    async with session.get(url) as resp:
+                        if resp.status != 200:
+                            continue
+                        received = 0
+                        async for chunk in resp.content.iter_chunked(16384):
+                            received += len(chunk)
+                            if received >= min_bytes:
+                                latency_ms = int((time.perf_counter() - t_req) * 1000)
+                                return True, latency_ms, "", "XX", ""
+                except Exception:
+                    continue
+            return False, 99999, "", "XX", "ru_payload_failed"
+    except Exception as exc:
+        return False, 99999, "", "XX", type(exc).__name__
+
+
 async def _probe_base(port: int, timeout_sec: float) -> tuple[bool, int, str, str, str]:
     """Verify real HTTPS traffic through proxy and obtain latency + real exit IP/country."""
     t0 = time.perf_counter()
@@ -356,23 +390,26 @@ async def check_nodes(
     xray_bin: Path,
     settings_cfg: dict[str, Any],
     skip_services: bool = False,
+    ru_check_mode: bool = False,
 ) -> list[CheckResult]:
     """Run full multi-stage verification: TCP prefilter -> Xray batches -> service checks."""
     chk_cfg = settings_cfg.get("checker", {})
     ai_blocked = set(settings_cfg.get("ai_blocked_countries", ["RU", "BY", "CN", "HK", "IR"]))
+    ru_payload_bytes = int(chk_cfg.get("ru_payload_bytes", 65536))
 
     # Cap candidates while keeping whitelist and general pools balanced & protocol-diverse
-    max_gen = int(chk_cfg.get("max_candidates_general", 1500))
-    max_wl = int(chk_cfg.get("max_candidates_whitelist", 600))
+    max_gen = int(chk_cfg.get("max_candidates_general", 2000))
+    max_wl = int(chk_cfg.get("max_candidates_whitelist", 1200))
     wl_pool = _select_diverse_pool([n for n in nodes if n.is_whitelist], max_wl)
     gen_pool = _select_diverse_pool([n for n in nodes if not n.is_whitelist], max_gen)
     candidates = wl_pool + gen_pool
 
     logger.info(
-        "Candidates selected for checking: %d total (%d WL + %d general)",
+        "Candidates selected for checking: %d total (%d WL + %d general) [mode=%s]",
         len(candidates),
         len(wl_pool),
         len(gen_pool),
+        "RU-64KB" if ru_check_mode else "FULL",
     )
 
     # Stage 1: fast TCP prefilter
@@ -389,6 +426,8 @@ async def check_nodes(
     svc_timeout = float(chk_cfg.get("service_timeout_sec", 6.5))
     svc_concurrency = int(chk_cfg.get("service_concurrency", 120))
     max_latency = int(chk_cfg.get("max_latency_ms", 4500))
+    if ru_check_mode:
+        max_latency = max(max_latency, 7000)
 
     all_results: list[CheckResult] = []
     total_batches = (len(tcp_alive) + batch_size - 1) // batch_size
@@ -406,8 +445,14 @@ async def check_nodes(
             if not mapping:
                 continue
 
-            # Stage 2: base HTTPS check + real Exit IP / country
-            base_tasks = [_probe_base(port, base_timeout) for _, port in mapping]
+            # Stage 2: RU 64KB anti-TSPU check OR base HTTPS + Exit IP check
+            if ru_check_mode:
+                base_tasks = [
+                    _probe_ru_payload(port, max(base_timeout, 6.5), ru_payload_bytes)
+                    for _, port in mapping
+                ]
+            else:
+                base_tasks = [_probe_base(port, base_timeout) for _, port in mapping]
             base_outcomes = await asyncio.gather(*base_tasks)
 
             batch_alive: list[tuple[CheckResult, int]] = []
@@ -426,15 +471,16 @@ async def check_nodes(
                     batch_alive.append((res, port))
 
             logger.info(
-                "Batch %d/%d: %d/%d passed base HTTPS check",
+                "Batch %d/%d: %d/%d passed %s check",
                 b_idx + 1,
                 total_batches,
                 len(batch_alive),
                 len(mapping),
+                "RU 64KB" if ru_check_mode else "base HTTPS",
             )
 
             # Stage 3: service checks on alive nodes while Xray batch is still up
-            if batch_alive and not skip_services:
+            if batch_alive and not skip_services and not ru_check_mode:
                 sem = asyncio.Semaphore(svc_concurrency)
                 await asyncio.gather(
                     *(

@@ -3,15 +3,14 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-import sys
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from .checker import check_nodes
-from .collector import collect_nodes
-from .exporter import export_all
+from .collector import collect_nodes, load_ru_verified_pool
+from .exporter import export_all, export_ru_pool
 from .xray_manager import ensure_xray_binary
 
 
@@ -29,6 +28,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path.cwd(),
         help="Project root directory (default: current working directory)",
+    )
+    p.add_argument(
+        "--stage",
+        choices=("full", "ru", "github"),
+        default="full",
+        help=(
+            "Execution stage: 'ru' = Russia Stage-1 64KB anti-TSPU precheck; "
+            "'github' = Stage-2 service/country checks (uses cache/ru_verified.json if fresh); "
+            "'full' = standalone single-stage run"
+        ),
     )
     p.add_argument(
         "--max-general",
@@ -68,6 +77,7 @@ async def run_pipeline(args: argparse.Namespace) -> int:
     out_dir = root / "output"
     bin_dir = root / "bin"
     cache_path = root / "cache" / "alive_cache.json"
+    ru_pool_path = root / "cache" / "ru_verified.json"
 
     sources_cfg = _load_yaml(config_dir / "sources.yaml")
     settings_cfg = _load_yaml(config_dir / "settings.yaml")
@@ -80,7 +90,55 @@ async def run_pipeline(args: argparse.Namespace) -> int:
         settings_cfg.setdefault("checker", {})["xray_batch_size"] = args.batch_size
 
     xray_bin = ensure_xray_binary(bin_dir)
-    nodes, source_stats = await collect_nodes(sources_cfg, settings_cfg, cache_path)
+
+    # --- STAGE 1: RUSSIA ANTI-TSPU PRE-CHECK (runs on SourceCraft / GitVerse / RU node) ---
+    if args.stage == "ru":
+        nodes, _ = await collect_nodes(sources_cfg, settings_cfg, cache_path)
+        if not nodes:
+            logging.error("No valid proxy nodes collected from sources!")
+            return 1
+        results = await check_nodes(
+            nodes=nodes,
+            xray_bin=xray_bin,
+            settings_cfg=settings_cfg,
+            skip_services=True,
+            ru_check_mode=True,
+        )
+        payload = export_ru_pool(results=results, out_dir=out_dir)
+        logging.info(
+            "=== RU STAGE SUMMARY === Collected=%d | Tested=%d | RU_Alive_64KB=%d",
+            len(nodes),
+            payload["tested_xray"],
+            payload["ru_alive"],
+        )
+        return 0
+
+    # --- STAGE 2 (GITHUB) OR FULL STANDALONE RUN ---
+    ru_pool_used = False
+    nodes = []
+    source_stats: dict[str, int] = {}
+
+    if args.stage == "github":
+        proto_cfg = settings_cfg.get("protocols", {})
+        wl_cfg = settings_cfg.get("whitelist_heuristics", {})
+        ru_ttl = float(settings_cfg.get("checker", {}).get("ru_pool_ttl_hours", 12))
+        nodes = load_ru_verified_pool(
+            ru_pool_path=ru_pool_path,
+            ttl_hours=ru_ttl,
+            allowed_protocols=set(proto_cfg.get("allowed", ["vless", "hysteria2", "trojan", "vmess"])),
+            require_tls_or_reality=bool(proto_cfg.get("require_tls_or_reality", True)),
+            wl_suffixes=tuple(wl_cfg.get("sni_suffixes", [])),
+            wl_excludes=tuple(wl_cfg.get("exclude_sni", [])),
+        )
+        if nodes:
+            ru_pool_used = True
+            source_stats = {"ru_verified_pool": len(nodes)}
+        else:
+            logging.info("No fresh ru_verified.json found; falling back to curated RU sources.yaml")
+
+    if not nodes:
+        nodes, source_stats = await collect_nodes(sources_cfg, settings_cfg, cache_path)
+
     if not nodes:
         logging.error("No valid proxy nodes collected from any source!")
         return 1
@@ -90,6 +148,7 @@ async def run_pipeline(args: argparse.Namespace) -> int:
         xray_bin=xray_bin,
         settings_cfg=settings_cfg,
         skip_services=args.skip_services,
+        ru_check_mode=False,
     )
 
     stats = export_all(
@@ -99,9 +158,10 @@ async def run_pipeline(args: argparse.Namespace) -> int:
         settings_cfg=settings_cfg,
         out_dir=out_dir,
         cache_path=cache_path,
+        ru_pool_used=ru_pool_used,
     )
 
-    logging.info("=== SUMMARY ===")
+    logging.info("=== SUMMARY (ru_pool=%s) ===", ru_pool_used)
     logging.info(
         "Collected=%d | Tested=%d | Alive=%d | Universal=%d | YT=%d | AI=%d | WL=%d | all.txt=%d",
         stats["collected_unique"],
