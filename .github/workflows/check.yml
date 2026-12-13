@@ -54,11 +54,12 @@ jobs:
           mkdir -p cache
           if git ls-remote --exit-code --heads origin subs >/dev/null 2>&1; then
             git fetch --depth=1 origin subs
-            git show origin/subs:alive_cache.json > cache/alive_cache.json 2>/dev/null || true
+            git show FETCH_HEAD:alive_cache.json > cache/alive_cache.json 2>/dev/null || true
           fi
           if git ls-remote --exit-code --heads origin ru-pool >/dev/null 2>&1; then
             git fetch --depth=1 origin ru-pool
-            git show origin/ru-pool:ru_verified.json > cache/ru_verified.json 2>/dev/null || true
+            git show FETCH_HEAD:ru_verified.json > cache/ru_verified.json 2>/dev/null || true
+            ls -lh cache/ru_verified.json
           fi
 
       - name: Run Stage-2 VPN service & country checker
