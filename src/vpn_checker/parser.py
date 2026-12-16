@@ -256,8 +256,10 @@ def _parse_vless(
     transport = _get_q(qs, "type", "tcp").lower()
     if transport == "splithttp":
         transport = "xhttp"
-    if transport == "raw":
+    elif transport == "raw":
         transport = "tcp"
+    elif transport == "gun":
+        transport = "grpc"
     valid_transports = allowed_transports or {"tcp", "ws", "grpc", "xhttp", "httpupgrade"}
     if transport not in valid_transports:
         return None
@@ -267,19 +269,23 @@ def _parse_vless(
     if security == "reality" and not pbk:
         return None
 
+    fp_val = _get_q(qs, "fp", "chrome")
+    if not fp_val or fp_val.lower() == "unsafe":
+        fp_val = "chrome"
+
     params = {
         "uuid": uuid,
         "encryption": _get_q(qs, "encryption", "none") or "none",
         "flow": _get_q(qs, "flow"),
         "sni": sni,
-        "fp": _get_q(qs, "fp", "chrome"),
+        "fp": fp_val,
         "pbk": pbk,
         "sid": _get_q(qs, "sid"),
         "spx": unquote(_get_q(qs, "spx")),
         "alpn": unquote(_get_q(qs, "alpn")),
         "path": unquote(_get_q(qs, "path")),
         "host": unquote(_get_q(qs, "host")),
-        "serviceName": unquote(_get_q(qs, "serviceName")),
+        "serviceName": unquote(_get_q(qs, "serviceName") or _get_q(qs, "service_name")),
         "mode": _get_q(qs, "mode"),
         "headerType": _get_q(qs, "headerType"),
         "allowInsecure": _get_q(qs, "allowInsecure") in ("1", "true")

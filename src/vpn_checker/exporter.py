@@ -114,8 +114,10 @@ def _build_canonical_happ_uri(node: ProxyNode) -> str:
         sni = p.get("sni") or p.get("host") or node.host
         if sni:
             q.append(("sni", sni))
-        # Reality requires a valid uTLS fingerprint; default to chrome if missing/empty
-        fp = (p.get("fp") or "").strip() or "chrome"
+        # Reality requires a valid uTLS fingerprint; default to chrome if missing/empty/unsafe
+        fp = (p.get("fp") or "").strip()
+        if not fp or fp.lower() == "unsafe":
+            fp = "chrome"
         q.append(("fp", fp))
 
         if node.security == "reality":
