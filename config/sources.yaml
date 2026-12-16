@@ -34,11 +34,21 @@ general:
     priority: 1
     url: https://raw.githubusercontent.com/Subzio/subzio/main/XHTTP.txt
 
-  # --- Priority 2: Крупное рабочее РФ-зеркало (Reality + Hy2) ---
+  - name: goida_23_mirror
+    type: github_raw
+    priority: 1
+    url: https://gitlab.com/avencores/goida-vpn-configs/-/raw/main/githubmirror/23.txt
+
+  # --- Priority 2: Дополнительные рабочие зеркала (Reality + Hy2) ---
   - name: nikita29a_mirror1
     type: github_raw
     priority: 2
     url: https://raw.githubusercontent.com/nikita29a/FreeProxyList/main/mirror/1.txt
+
+  - name: goida_22_mirror
+    type: github_raw
+    priority: 2
+    url: https://gitlab.com/avencores/goida-vpn-configs/-/raw/main/githubmirror/22.txt
 
 whitelist:
   # --- Priority 1: Доказавшие эффективность источники «Белых списков» РФ ---
@@ -47,10 +57,25 @@ whitelist:
     priority: 1
     url: https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-all.txt
 
+  - name: etoneya_wl
+    type: github_raw
+    priority: 1
+    url: https://etoneya.su/whitelist
+
+  - name: gpucloud_wlr
+    type: github_raw
+    priority: 1
+    url: https://s3c3.001.gpucloud.ru/wlr/wl.txt
+
   - name: zieng2_wl
     type: github_raw
     priority: 1
     url: https://raw.githubusercontent.com/zieng2/wl/main/vless_universal.txt
+
+  - name: zieng2_lite
+    type: github_raw
+    priority: 1
+    url: https://raw.githubusercontent.com/zieng2/wl/main/vless_lite.txt
 
   - name: igareck_white_cidr_all
     type: github_raw
