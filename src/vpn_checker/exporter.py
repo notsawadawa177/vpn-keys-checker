@@ -375,7 +375,7 @@ def _sort_key_default(res: CheckResult) -> tuple[Any, ...]:
 
 
 def _sort_key_youtube(res: CheckResult) -> tuple[Any, ...]:
-    speed_tier = 0 if res.youtube_kbps >= 150 else (1 if res.youtube_kbps >= 50 else 2)
+    speed_tier = 0 if res.youtube_kbps >= 250 else (1 if res.youtube_kbps >= 100 else 2)
     return (
         res.node.source_priority,
         _geo_tier(res.country),
@@ -383,6 +383,7 @@ def _sort_key_youtube(res: CheckResult) -> tuple[Any, ...]:
         _stability_tier(res.node.alive_streak),
         res.node.dpi_rank,
         -res.node.alive_streak,
+        -res.youtube_kbps,
         res.latency_ms,
     )
 
@@ -611,6 +612,7 @@ def export_all(
     cat_limit = int(exp_cfg.get("category_limit", 120))
     country_limit = int(exp_cfg.get("country_limit", 100))
     country_min = int(exp_cfg.get("country_min_nodes", 3))
+    yt_min_kbps = float(exp_cfg.get("youtube_min_kbps", 80))
     max_sub_all = int(exp_cfg.get("max_per_subnet_all", 1))
     max_sub_cat = int(exp_cfg.get("max_per_subnet_category", 2))
     max_farm_all = int(exp_cfg.get("max_per_farm_sni_all", 2))
@@ -646,10 +648,15 @@ def export_all(
         [r for r in cat_alive if r.is_universal(universal_req)],
         key=_sort_key_default,
     )
-    youtube_pool = sorted(
-        [r for r in cat_alive if r.youtube_ok],
-        key=_sort_key_youtube,
-    )
+    yt_fast = [r for r in cat_alive if r.youtube_ok and r.youtube_kbps >= yt_min_kbps]
+    if len(yt_fast) >= 12:
+        youtube_pool = sorted(yt_fast, key=_sort_key_youtube)
+    else:
+        # Soft fallback if fewer than 12 nodes hit the threshold on a slow day
+        youtube_pool = sorted(
+            [r for r in cat_alive if r.youtube_ok],
+            key=lambda r: (0 if r.youtube_kbps >= yt_min_kbps else 1, _sort_key_youtube(r)),
+        )
     ai_pool = sorted(
         [r for r in cat_alive if r.ai_ok],
         key=_sort_key_default,

@@ -180,24 +180,24 @@ async def _probe_base(port: int, timeout_sec: float) -> tuple[bool, int, str, st
 
 
 async def _check_youtube(session: aiohttp.ClientSession) -> tuple[bool, str, float]:
-    """Check YouTube reachability, absence of bot-check wall, and minimal download speed."""
+    """Check YouTube reachability, absence of bot-check wall, and body download throughput (KB/s)."""
     try:
-        t0 = time.perf_counter()
         async with session.get("https://www.youtube.com/watch?v=dQw4w9WgXcQ") as resp:
             if resp.status != 200:
                 return False, f"http_{resp.status}", 0.0
             final_url = str(resp.url).lower()
-            if "sorry/index" in final_url or "consent.google" in final_url and False:
+            if "sorry/index" in final_url:
                 return False, "google_captcha", 0.0
 
-            # Read up to ~80 KB to inspect bot markers and estimate throughput
+            # Measure pure body download throughput (excludes transatlantic handshake RTT)
+            t_dl = time.perf_counter()
             chunks = bytearray()
-            target_bytes = 80 * 1024
+            target_bytes = 160 * 1024
             async for chunk in resp.content.iter_chunked(16384):
                 chunks.extend(chunk)
                 if len(chunks) >= target_bytes:
                     break
-            elapsed = max(time.perf_counter() - t0, 0.01)
+            elapsed = max(time.perf_counter() - t_dl, 0.01)
             kbps = (len(chunks) / 1024.0) / elapsed
             body = chunks.decode("utf-8", errors="ignore").lower()
 
@@ -208,7 +208,7 @@ async def _check_youtube(session: aiohttp.ClientSession) -> tuple[bool, str, flo
                 "our systems have detected unusual traffic",
             )
             if any(m in body for m in bot_markers):
-                return False, "bot_check", kbps
+                return False, "bot_check", round(kbps, 1)
             if "ytinitialplayerresponse" in body or "youtube" in body:
                 return True, "ok", round(kbps, 1)
             return False, "unexpected_body", round(kbps, 1)
