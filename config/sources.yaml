@@ -1,6 +1,6 @@
-# Очищенная база источников по итогам 3-дневного рейтинга (только VLESS Reality / XHTTP-Reality / gRPC-Reality / Hysteria2)
-# priority: 1 — проверенные РФ-лидеры с высоким выходом
-# priority: 2 — дополнительный добор Reality / Hy2
+# Очищенная база прямых первоисточников (строго VLESS Reality / XHTTP-Reality / gRPC-Reality / Hysteria2)
+# priority: 1 — проверенные РФ-лидеры с высоким пробивом
+# priority: 2 — свежие прямые первоисточники для добора Reality / Hysteria2 (оцениваются рейтингом за 7 дней)
 
 general:
   # --- Priority 1: Доказавшие эффективность РФ-источники ---
@@ -34,24 +34,49 @@ general:
     priority: 1
     url: https://raw.githubusercontent.com/Subzio/subzio/main/XHTTP.txt
 
-  - name: goida_23_mirror
-    type: github_raw
-    priority: 1
-    url: https://gitlab.com/avencores/goida-vpn-configs/-/raw/main/githubmirror/23.txt
-
-  # --- Priority 2: Дополнительные рабочие зеркала (Reality + Hy2) ---
+  # --- Priority 2: Прямые свежие первоисточники (Reality + Hysteria2) ---
   - name: nikita29a_mirror1
     type: github_raw
     priority: 2
     url: https://raw.githubusercontent.com/nikita29a/FreeProxyList/main/mirror/1.txt
 
-  - name: goida_22_mirror
+  - name: acymz_autovpn
     type: github_raw
     priority: 2
-    url: https://gitlab.com/avencores/goida-vpn-configs/-/raw/main/githubmirror/22.txt
+    url: https://raw.githubusercontent.com/acymz/AutoVPN/main/data/V2.txt
+
+  - name: daily_free_vpn
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/cbusifabcap/daily_free_vpn/main/Z.txt
+
+  - name: wuqb2i4f_toolkit
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/wuqb2i4f/xray-config-toolkit/main/output/base64/mix-uri
+
+  - name: shatakvpn_vless
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/vless.txt
+
+  - name: free18_v2ray
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/free18/v2ray/main/v.txt
+
+  - name: v2rayroot_vless
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/V2RayRoot/V2RayConfig/main/Config/vless.txt
+
+  - name: argh94_proxies
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/Argh94/Proxy-List/main/All_Config.txt
 
 whitelist:
-  # --- Priority 1: Доказавшие эффективность источники «Белых списков» РФ ---
+  # --- Priority 1: Прямые первоисточники «Белых списков» РФ ---
   - name: rjsxrd_bypass_all
     type: github_raw
     priority: 1
