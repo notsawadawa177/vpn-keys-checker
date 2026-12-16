@@ -395,7 +395,7 @@
       <ol class="steps-list">
         <li><b>1. Установите Happ</b> на телефон или ПК (iOS, Android, Windows, macOS).</li>
         <li><b>2. Добавьте подписку:</b> с телефона нажмите «Добавить в Happ», с ПК — «QR» и отсканируйте в приложении.</li>
-        <li><b>3. Обновляйте список</b> в Happ, если ключи устарели. Не грузит без VPN — переключите зеркало на <b>CDN</b>.</li>
+        <li><b>3. Обновляйте список</b> в Happ. Не грузит без VPN — выберите <b>CDN</b>. Для игр и войса Discord на ПК включите <b>TUN</b>.</li>
       </ol>
     </section>
 
@@ -446,11 +446,12 @@
     const STATIC_QR_BASE = `https://cdn.jsdelivr.net/gh/${REPO}@main/assets/qr`;
 
     const MAIN_SUBS = [
-      { id: "all", file: "all.txt", statKey: "all_mix", title: "Всё сразу", desc: "Сбалансированный микс без дублей: Универсал, YouTube, AI, соцсети, белые списки и страны.", featured: true },
-      { id: "universal", file: "universal.txt", statKey: "universal", title: "Универсал", desc: "Работают все сервисы сразу: YouTube, Gemini, ChatGPT, Instagram, Discord, Twitch." },
+      { id: "all", file: "all.txt", statKey: "all_mix", title: "Всё сразу", desc: "Сбалансированный микс без дублей: Универсал, Игры, YouTube, AI, соцсети, белые списки и страны.", featured: true },
+      { id: "universal", file: "universal.txt", statKey: "universal", title: "Универсал", desc: "Работают все сервисы сразу: YouTube, Gemini, ChatGPT, Instagram, Discord (чат+войс), Twitch." },
+      { id: "games", file: "games.txt", statKey: "games", title: "Для игр", desc: "Близкая Европа, проверенный UDP без потерь, TCP-Reality / Hysteria2 и рабочий Discord." },
       { id: "youtube", file: "youtube.txt", statKey: "youtube", title: "YouTube", desc: "Без бот-заглушки Google и с проверкой скорости загрузки." },
       { id: "ai", file: "ai.txt", statKey: "ai", title: "Нейросети (AI)", desc: "Gemini и ChatGPT без геоблока и капчи." },
-      { id: "socials", file: "socials.txt", statKey: "socials", title: "Соцсети", desc: "Instagram, Discord и Twitch." },
+      { id: "socials", file: "socials.txt", statKey: "socials", title: "Соцсети", desc: "Instagram, Discord (WebSocket + UDP войс) и Twitch." },
       { id: "whitelist", file: "whitelist.txt", statKey: "whitelist_verified", title: "Белые списки", desc: "Проверенные ключи для обхода мобильных ограничений." },
       { id: "whitelist_unverified", file: "whitelist_unverified.txt", statKey: "whitelist_unverified", title: "Белые списки (резерв)", desc: "Запасные РФ-релеи, если основные не пробиваются." },
     ];

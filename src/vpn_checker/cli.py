@@ -214,11 +214,12 @@ async def run_pipeline(args: argparse.Namespace) -> int:
 
     logging.info("=== SUMMARY (ru_pool=%s) ===", ru_pool_used)
     logging.info(
-        "Collected=%d | Tested=%d | Alive=%d | Universal=%d | YT=%d | AI=%d | WL=%d | all.txt=%d",
+        "Collected=%d | Tested=%d | Alive=%d | Universal=%d | Games=%d | YT=%d | AI=%d | WL=%d | all.txt=%d",
         stats["collected_unique"],
         stats["tested_xray"],
         stats["alive_total"],
         stats["categories"]["universal"],
+        stats["categories"]["games"],
         stats["categories"]["youtube"],
         stats["categories"]["ai"],
         stats["categories"]["whitelist_verified"],

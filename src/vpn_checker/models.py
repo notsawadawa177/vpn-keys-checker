@@ -24,6 +24,7 @@ class ProxyNode:
     from_cache: bool = False
     last_seen_alive: float = 0.0
     alive_streak: int = 0
+    ru_latency_ms: int = 99999
 
     @property
     def is_whitelist(self) -> bool:
@@ -32,6 +33,26 @@ class ProxyNode:
     @property
     def is_udp(self) -> bool:
         return self.protocol == "hysteria2"
+
+    @property
+    def is_game_transport(self) -> bool:
+        """Low-jitter transports suitable for online games and Discord Voice (no HTTP/2 XHTTP/gRPC)."""
+        if self.protocol == "hysteria2":
+            return True
+        return (
+            self.protocol == "vless"
+            and self.security == "reality"
+            and self.transport in ("tcp", "raw")
+        )
+
+    @property
+    def game_transport_rank(self) -> int:
+        if self.protocol == "vless" and self.security == "reality" and self.transport in ("tcp", "raw"):
+            flow = str(self.params.get("flow", "")).strip().lower()
+            return 0 if "vision" in flow else 1
+        if self.protocol == "hysteria2":
+            return 2
+        return 5
 
     @property
     def transport_label(self) -> str:
@@ -89,6 +110,10 @@ class CheckResult:
     services: dict[str, bool] = field(default_factory=dict)
     service_notes: dict[str, str] = field(default_factory=dict)
     youtube_kbps: float = 0.0
+    udp_ok: bool = False
+    udp_received: int = 0
+    udp_rtt_ms: int = 99999
+    discord_ws_ok: bool = False
     error: str = ""
 
     @property

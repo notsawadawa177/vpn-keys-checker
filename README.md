@@ -11,7 +11,8 @@
 ## Готовые подписки для Happ (ссылки + QR-коды)
 
 > В приложении **Happ** нажмите `+` → **Сканировать QR-код** (или **Вставить из буфера**).  
-> При обновлении подписки внутри Happ (вручную или автоматически раз в час) всегда подтягиваются свежие проверенные серверы.
+> При обновлении подписки внутри Happ (вручную или автоматически раз в час) всегда подтягиваются свежие проверенные серверы.  
+> Для **голосового Discord и онлайн-игр на ПК** обязательно включайте в Happ **TUN-режим** (системный прокси не передаёт UDP).
 
 <table>
   <thead>
@@ -39,6 +40,16 @@
       </td>
       <td align="center">
         <a href="assets/qr/universal.png"><img src="assets/qr/universal.png" alt="QR universal" width="200" /></a>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <b>Для игр</b><br />
+        Близкая Европа + проверенный UDP (0% потерь) + стабильный Discord (чат и войс), только TCP-Reality и Hysteria2<br /><br />
+        <code>https://raw.githubusercontent.com/notsawadawa177/vpn-keys-checker/subs/games.txt</code>
+      </td>
+      <td align="center">
+        <a href="assets/qr/games.png"><img src="assets/qr/games.png" alt="QR games" width="200" /></a>
       </td>
     </tr>
     <tr>
@@ -105,6 +116,7 @@
 
 * **Всё сразу:** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/all.txt`
 * **Универсал:** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/universal.txt`
+* **Для игр:** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/games.txt`
 * **YouTube:** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/youtube.txt`
 * **Нейросети (AI):** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/ai.txt`
 * **Соцсети:** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/socials.txt`
@@ -205,7 +217,7 @@
 3. **Проверяет по-настоящему через `xray-core`** (батчами в одном процессе):
    - Быстрый TCP-префильтр (пропускает UDP/Hysteria2 без потерь).
    - Реальный HTTPS-трафик через туннель, замер задержки и определение **реальной страны выхода (Exit IP)**.
-   - Проверка сервисов: **YouTube** (включая детект бот-заглушки + замер скорости чанка), **Gemini**, **ChatGPT**, **Instagram**, **Discord**, **Twitch**.
+   - Проверка сервисов: **YouTube** (детект бот-заглушки + скорость чанка ≥ 80 КБ/с), **Gemini**, **ChatGPT**, **Instagram**, **Discord** (реальный WebSocket шлюз `gateway.discord.gg` + API/CDN + UDP STUN для войса), **Twitch**, а также **UDP без потерь** для категории **«Для игр»**.
 4. **Публикует подписки под Happ** каждый час в отдельную однокоммитную ветку `subs` (чтобы история `main` оставалась чистой).
 
 ## Локальный запуск (тест)

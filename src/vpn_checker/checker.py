@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import os
+import socket
+import struct
 import time
 from pathlib import Path
 from typing import Any
@@ -78,7 +82,7 @@ def _make_proxy_session(port: int, timeout_sec: float) -> aiohttp.ClientSession:
     )
     return aiohttp.ClientSession(
         connector=connector,
-        timeout=aiohttp.ClientTimeout(total=timeout_sec, connect=min(timeout_sec, 3.5)),
+        timeout=aiohttp.ClientTimeout(total=timeout_sec, connect=min(timeout_sec, 4.5)),
         headers=BROWSER_HEADERS,
         # Google Gemini sends >8KB Content-Security-Policy headers
         max_line_size=65536,
@@ -111,8 +115,20 @@ async def _probe_ru_payload(
                         async for chunk in resp.content.iter_chunked(16384):
                             received += len(chunk)
                             if received >= min_bytes:
-                                latency_ms = int((time.perf_counter() - t_req) * 1000)
-                                return True, latency_ms, "", "XX", ""
+                                dl_ms = int((time.perf_counter() - t_req) * 1000)
+                                # Measure clean RU HTTP RTT on the warm tunnel for gaming ranking
+                                rtt_ms = dl_ms
+                                try:
+                                    t_ping = time.perf_counter()
+                                    async with session.get(
+                                        "https://www.gstatic.com/generate_204",
+                                        timeout=aiohttp.ClientTimeout(total=2.5),
+                                    ) as p_resp:
+                                        if p_resp.status in (200, 204):
+                                            rtt_ms = int((time.perf_counter() - t_ping) * 1000)
+                                except Exception:
+                                    pass
+                                return True, rtt_ms, "", "XX", ""
                 except Exception:
                     continue
             return False, 99999, "", "XX", "ru_payload_failed"
@@ -302,19 +318,227 @@ async def _check_instagram(session: aiohttp.ClientSession) -> tuple[bool, str]:
         return False, type(exc).__name__
 
 
-async def _check_discord(session: aiohttp.ClientSession, country: str) -> tuple[bool, str]:
+STUN_TARGETS: tuple[tuple[str, int], ...] = (
+    ("stun.cloudflare.com", 3478),
+    ("stun.l.google.com", 19302),
+)
+
+
+class _StunDatagramProtocol(asyncio.DatagramProtocol):
+    def __init__(self) -> None:
+        self.queue: asyncio.Queue[bytes] = asyncio.Queue()
+
+    def datagram_received(self, data: bytes, addr: Any) -> None:
+        self.queue.put_nowait(data)
+
+    def error_received(self, exc: Exception) -> None:
+        pass
+
+
+def _build_socks5_udp_stun(dst_host: str, dst_port: int, tx_id: bytes) -> bytes:
+    host_b = dst_host.encode("ascii")
+    socks_hdr = b"\x00\x00\x00\x03" + bytes([len(host_b)]) + host_b + struct.pack("!H", dst_port)
+    stun_req = struct.pack("!HHI", 0x0001, 0x0000, 0x2112A442) + tx_id
+    return socks_hdr + stun_req
+
+
+def _extract_socks5_udp_payload(data: bytes) -> bytes | None:
+    if len(data) < 10 or data[2] != 0:
+        return None
+    atyp = data[3]
+    if atyp == 1:
+        offset = 10
+    elif atyp == 4:
+        offset = 22
+    elif atyp == 3:
+        if len(data) < 5:
+            return None
+        offset = 5 + data[4] + 2
+    else:
+        return None
+    if len(data) <= offset:
+        return None
+    return data[offset:]
+
+
+def _is_valid_stun_reply(payload: bytes, tx_id: bytes) -> bool:
+    if len(payload) < 20:
+        return False
+    msg_type, _, magic = struct.unpack("!HHI", payload[:8])
+    return msg_type == 0x0101 and magic == 0x2112A442 and payload[8:20] == tx_id
+
+
+async def _probe_udp_stun(
+    port: int,
+    probes: int = 3,
+    per_probe_timeout: float = 1.6,
+) -> tuple[bool, int, int, str]:
+    """Verify real bidirectional UDP relay via Xray SOCKS5 UDP ASSOCIATE + RFC 5389 STUN.
+
+    Proves UDP works on non-53 ports (required for Discord Voice & online games)
+    and measures packet delivery (out of `probes`) + average UDP RTT.
+    """
+    writer: asyncio.StreamWriter | None = None
+    udp_transport: asyncio.DatagramTransport | None = None
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection("127.0.0.1", port),
+            timeout=2.5,
+        )
+        writer.write(b"\x05\x01\x00")
+        await writer.drain()
+        auth_resp = await asyncio.wait_for(reader.readexactly(2), timeout=2.0)
+        if auth_resp != b"\x05\x00":
+            return False, 0, 99999, "socks_auth"
+
+        # Request UDP ASSOCIATE (0.0.0.0:0)
+        writer.write(b"\x05\x03\x00\x01\x00\x00\x00\x00\x00\x00")
+        await writer.drain()
+        hdr = await asyncio.wait_for(reader.readexactly(4), timeout=2.0)
+        if hdr[0] != 5 or hdr[1] != 0:
+            return False, 0, 99999, f"udp_assoc_{hdr[1]}"
+
+        atyp = hdr[3]
+        if atyp == 1:
+            raw_addr = await asyncio.wait_for(reader.readexactly(4), timeout=2.0)
+            relay_host = socket.inet_ntoa(raw_addr)
+            if relay_host == "0.0.0.0":
+                relay_host = "127.0.0.1"
+        elif atyp == 4:
+            raw_addr = await asyncio.wait_for(reader.readexactly(16), timeout=2.0)
+            relay_host = socket.inet_ntop(socket.AF_INET6, raw_addr)
+            if relay_host == "::":
+                relay_host = "127.0.0.1"
+        elif atyp == 3:
+            alen = (await asyncio.wait_for(reader.readexactly(1), timeout=2.0))[0]
+            relay_host = (await asyncio.wait_for(reader.readexactly(alen), timeout=2.0)).decode(
+                "ascii", "ignore"
+            )
+        else:
+            return False, 0, 99999, f"bad_atyp_{atyp}"
+
+        relay_port = struct.unpack(
+            "!H", await asyncio.wait_for(reader.readexactly(2), timeout=2.0)
+        )[0]
+
+        loop = asyncio.get_running_loop()
+        udp_transport, proto = await loop.create_datagram_endpoint(
+            _StunDatagramProtocol,
+            local_addr=("127.0.0.1", 0),
+        )
+
+        async def _send_one(target: tuple[str, int]) -> int | None:
+            tx_id = os.urandom(12)
+            pkt = _build_socks5_udp_stun(target[0], target[1], tx_id)
+            t0 = time.perf_counter()
+            udp_transport.sendto(pkt, (relay_host, relay_port))
+            deadline = loop.time() + per_probe_timeout
+            while True:
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    return None
+                try:
+                    raw = await asyncio.wait_for(proto.queue.get(), timeout=remaining)
+                except asyncio.TimeoutError:
+                    return None
+                payload = _extract_socks5_udp_payload(raw)
+                if payload and _is_valid_stun_reply(payload, tx_id):
+                    return int((time.perf_counter() - t0) * 1000)
+
+        # Find a responsive STUN server on probe #1; fail fast if UDP is completely blocked
+        chosen_target: tuple[str, int] | None = None
+        rtts: list[int] = []
+        for target in STUN_TARGETS:
+            rtt = await _send_one(target)
+            if rtt is not None:
+                chosen_target = target
+                rtts.append(rtt)
+                break
+
+        if chosen_target is None:
+            return False, 0, 99999, "udp_timeout"
+
+        # Send remaining probes to measure packet delivery & average RTT
+        for _ in range(probes - 1):
+            await asyncio.sleep(0.035)
+            rtt = await _send_one(chosen_target)
+            if rtt is not None:
+                rtts.append(rtt)
+
+        received = len(rtts)
+        avg_rtt = int(sum(rtts) / received) if rtts else 99999
+        ok = received >= 2
+        return ok, received, avg_rtt, f"udp_{received}/{probes}"
+    except Exception as exc:
+        return False, 0, 99999, f"udp_{type(exc).__name__}"
+    finally:
+        if udp_transport is not None:
+            try:
+                udp_transport.close()
+            except Exception:
+                pass
+        if writer is not None:
+            try:
+                writer.close()
+                await writer.wait_closed()
+            except Exception:
+                pass
+
+
+async def _check_discord_ws(session: aiohttp.ClientSession, country: str) -> tuple[bool, str]:
+    """Verify Discord REST API, real WebSocket Gateway (Hello op:10), and media CDN in parallel."""
     if country == "RU":
         return False, "geo_RU"
-    try:
-        async with session.get("https://discord.com/api/v10/gateway") as resp:
-            if resp.status != 200:
-                return False, f"http_{resp.status}"
-            body = (await resp.content.read(4096)).decode("utf-8", errors="ignore")
-            if "gateway.discord.gg" in body:
+
+    async def _chk_api() -> tuple[bool, str]:
+        try:
+            async with session.get("https://discord.com/api/v10/experiments") as resp:
+                if resp.status != 200:
+                    return False, f"api_http_{resp.status}"
                 return True, "ok"
-            return False, "bad_gateway_json"
-    except Exception as exc:
-        return False, type(exc).__name__
+        except Exception as exc:
+            return False, f"api_{type(exc).__name__}"
+
+    async def _chk_ws() -> tuple[bool, str]:
+        try:
+            async with session.ws_connect(
+                "wss://gateway.discord.gg/?v=10&encoding=json",
+                timeout=aiohttp.ClientWSTimeout(ws_receive=5.0, ws_close=1.5),
+                heartbeat=None,
+            ) as ws:
+                msg = await ws.receive()
+                if msg.type != aiohttp.WSMsgType.TEXT:
+                    return False, f"ws_type_{msg.type.name}"
+                payload = json.loads(msg.data)
+                if payload.get("op") != 10 or not isinstance(
+                    (payload.get("d") or {}).get("heartbeat_interval"), int
+                ):
+                    return False, "ws_bad_hello"
+                return True, "ok"
+        except Exception as exc:
+            return False, f"ws_{type(exc).__name__}"
+
+    async def _chk_cdn() -> tuple[bool, str]:
+        try:
+            async with session.head("https://cdn.discordapp.com/embed/avatars/0.png") as resp:
+                if resp.status in (403, 429) or resp.status >= 500:
+                    return False, f"cdn_http_{resp.status}"
+                return True, "ok"
+        except Exception as exc:
+            return False, f"cdn_{type(exc).__name__}"
+
+    (api_ok, api_note), (ws_ok, ws_note), (cdn_ok, cdn_note) = await asyncio.gather(
+        _chk_api(),
+        _chk_ws(),
+        _chk_cdn(),
+    )
+    if not ws_ok:
+        return False, ws_note
+    if not api_ok:
+        return False, api_note
+    if not cdn_ok:
+        return False, cdn_note
+    return True, "ok_ws"
 
 
 async def _check_twitch(session: aiohttp.ClientSession) -> tuple[bool, str]:
@@ -346,17 +570,32 @@ async def _probe_services_for_node(
                 gem_task = asyncio.create_task(_check_gemini(session, result.country, ai_blocked))
                 gpt_task = asyncio.create_task(_check_chatgpt(session, result.country, ai_blocked))
                 ig_task = asyncio.create_task(_check_instagram(session))
-                dc_task = asyncio.create_task(_check_discord(session, result.country))
+                dc_task = asyncio.create_task(_check_discord_ws(session, result.country))
                 tw_task = asyncio.create_task(_check_twitch(session))
+                udp_task = asyncio.create_task(_probe_udp_stun(port))
 
                 yt_ok, yt_note, yt_kbps = await yt_task
                 gem_ok, gem_note = await gem_task
                 gpt_ok, gpt_note = await gpt_task
                 ig_ok, ig_note = await ig_task
-                dc_ok, dc_note = await dc_task
+                dc_ws_ok, dc_ws_note = await dc_task
                 tw_ok, tw_note = await tw_task
+                udp_ok, udp_recv, udp_rtt, udp_note = await udp_task
+
+                # Discord passes only when BOTH chat WebSocket/API AND voice UDP work
+                dc_ok = dc_ws_ok and udp_ok
+                if dc_ok:
+                    dc_note = f"ok_ws_{udp_note}"
+                elif dc_ws_ok and not udp_ok:
+                    dc_note = f"ws_ok_no_udp({udp_note})"
+                else:
+                    dc_note = dc_ws_note
 
                 result.youtube_kbps = yt_kbps
+                result.udp_ok = udp_ok
+                result.udp_received = udp_recv
+                result.udp_rtt_ms = udp_rtt
+                result.discord_ws_ok = dc_ws_ok
                 result.services = {
                     "youtube": yt_ok,
                     "gemini": gem_ok,
@@ -372,6 +611,7 @@ async def _probe_services_for_node(
                     "instagram": ig_note,
                     "discord": dc_note,
                     "twitch": tw_note,
+                    "udp": udp_note,
                 }
         except Exception as exc:
             logger.debug("Service probe error on %s: %s", result.node.fingerprint, exc)

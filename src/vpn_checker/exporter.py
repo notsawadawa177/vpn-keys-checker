@@ -390,6 +390,32 @@ def _sort_key_youtube(res: CheckResult) -> tuple[Any, ...]:
     )
 
 
+def _ru_ping_tier(ru_ms: int) -> int:
+    if ru_ms < 450:
+        return 0
+    if ru_ms < 900:
+        return 1
+    if ru_ms < 99999:
+        return 2
+    return 1
+
+
+def _sort_key_games(res: CheckResult) -> tuple[Any, ...]:
+    return (
+        0 if res.udp_received >= 3 else 1,
+        0 if res.services.get("discord") else 1,
+        res.node.source_priority,
+        _geo_tier(res.country),
+        _stability_tier(res.node.alive_streak),
+        _ru_ping_tier(res.node.ru_latency_ms),
+        res.node.game_transport_rank,
+        -res.node.alive_streak,
+        res.node.ru_latency_ms if res.node.ru_latency_ms < 99999 else res.latency_ms,
+        res.udp_rtt_ms,
+        res.latency_ms,
+    )
+
+
 def _sort_key_whitelist(res: CheckResult) -> tuple[Any, ...]:
     foreign_exit = 0 if res.country not in ("RU", "BY", "CN", "XX") else 1
     return (
@@ -631,6 +657,14 @@ def export_all(
         for c in (exp_cfg.get("allowed_countries") or [])
         if str(c).strip()
     }
+    games_countries = {
+        str(c).strip().upper()
+        for c in (
+            exp_cfg.get("games_countries")
+            or ["FI", "EE", "LV", "LT", "SE", "PL", "DE", "NL", "FR", "CH", "BG", "TR", "GB"]
+        )
+        if str(c).strip()
+    }
     filter_cats_by_country = bool(
         exp_cfg.get("filter_categories_by_allowed_countries", False)
     )
@@ -665,8 +699,31 @@ def export_all(
     )
     socials_pool = sorted(
         [r for r in cat_alive if r.socials_score >= 2],
-        key=lambda r: (-r.socials_score, r.node.dpi_rank, r.latency_ms),
+        key=lambda r: (
+            -r.socials_score,
+            0 if r.services.get("discord") else 1,
+            r.node.source_priority,
+            _geo_tier(r.country),
+            _stability_tier(r.node.alive_streak),
+            r.node.dpi_rank,
+            r.latency_ms,
+        ),
     )
+
+    # Gaming pool: close Europe + low-jitter transport (TCP-Reality / Hy2) + working UDP + Discord
+    games_udp_eu = [
+        r
+        for r in cat_alive
+        if r.country in games_countries and r.node.is_game_transport and r.udp_ok
+    ]
+    games_strict = [r for r in games_udp_eu if r.services.get("discord")]
+    games_lossless = [r for r in games_strict if r.udp_received >= 3]
+    if len(games_lossless) >= 12:
+        games_pool = sorted(games_lossless, key=_sort_key_games)
+    elif len(games_strict) >= 8:
+        games_pool = sorted(games_strict, key=_sort_key_games)
+    else:
+        games_pool = sorted(games_udp_eu, key=_sort_key_games)
     whitelist_pool = sorted(
         [
             r
@@ -719,6 +776,7 @@ def export_all(
         all_section_counts[prefix] = taken
 
     _take(universal_pool, int(quotas.get("universal", 15)), "Универсал")
+    _take(games_pool, int(quotas.get("games", 12)), "Игры")
     _take(youtube_pool, int(quotas.get("youtube", 12)), "YT")
     _take(ai_pool, int(quotas.get("ai", 12)), "AI")
     _take(socials_pool, int(quotas.get("socials", 10)), "Social")
@@ -731,6 +789,7 @@ def export_all(
 
     # Diversify category files so one /24 farm can't dominate a subscription
     uni_out = _diversify_pool(universal_pool, cat_limit, max_sub_cat, max_farm_all * 2)
+    games_out = _diversify_pool(games_pool, cat_limit, max_sub_cat, max_farm_all * 2)
     yt_out = _diversify_pool(youtube_pool, cat_limit, max_sub_cat, max_farm_all * 2)
     ai_out = _diversify_pool(ai_pool, cat_limit, max_sub_cat, max_farm_all * 2)
     soc_out = _diversify_pool(socials_pool, cat_limit, max_sub_cat, max_farm_all * 2)
@@ -749,6 +808,14 @@ def export_all(
         out_dir / "universal.txt",
         _format_profile_title(brand, "Универсал"),
         [attach_label_to_uri(r.node, format_node_label(r)) for r in uni_out],
+        update_hours,
+        announce=announce,
+        support_url=support_url,
+    )
+    _write_subscription(
+        out_dir / "games.txt",
+        _format_profile_title(brand, "Для игр", "Игры"),
+        [attach_label_to_uri(r.node, format_node_label(r)) for r in games_out],
         update_hours,
         announce=announce,
         support_url=support_url,
@@ -844,6 +911,9 @@ def export_all(
         svc: sum(1 for r in alive if r.services.get(svc))
         for svc in ("youtube", "gemini", "chatgpt", "instagram", "discord", "twitch")
     }
+    service_counts["discord_ws"] = sum(1 for r in alive if r.discord_ws_ok)
+    service_counts["udp_ok"] = sum(1 for r in alive if r.udp_ok)
+    service_counts["udp_lossless"] = sum(1 for r in alive if r.udp_received >= 3)
 
     # Per-source effectiveness (current run + 7-day rolling average)
     cfg_src_list = list(configured_sources or [])
@@ -906,6 +976,7 @@ def export_all(
             "all_mix": len(all_lines),
             "all_sections": all_section_counts,
             "universal": len(uni_out),
+            "games": len(games_out),
             "youtube": len(yt_out),
             "ai": len(ai_out),
             "socials": len(soc_out),
@@ -952,6 +1023,7 @@ def _write_report_md(path: Path, stats: dict[str, Any]) -> None:
         "|---|---|---|",
         f"| `output/all.txt` | Всё сразу (микс без дублей) | {stats['categories']['all_mix']} |",
         f"| `output/universal.txt` | Универсал (все сервисы сразу) | {stats['categories']['universal']} |",
+        f"| `output/games.txt` | Для игр (UDP 0% потерь + Европа + Discord) | {stats['categories']['games']} |",
         f"| `output/youtube.txt` | YouTube (без бот-чека) | {stats['categories']['youtube']} |",
         f"| `output/ai.txt` | Нейросети (Gemini + ChatGPT) | {stats['categories']['ai']} |",
         f"| `output/socials.txt` | Соцсети (IG / DC / Twitch) | {stats['categories']['socials']} |",

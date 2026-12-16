@@ -135,6 +135,7 @@ def load_ru_verified_pool(
         seen.add(node.fingerprint)
         node.is_whitelist_source = bool(entry.get("is_whitelist_source", False))
         node.source_priority = int(entry.get("source_priority", 1))
+        node.ru_latency_ms = int(entry.get("ru_latency_ms", 99999))
         node.sources.update(entry.get("sources", ["ru_pool"]))
         nodes.append(node)
 
