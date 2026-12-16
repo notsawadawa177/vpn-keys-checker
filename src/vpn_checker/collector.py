@@ -151,6 +151,25 @@ def load_ru_verified_pool(
     return nodes, status
 
 
+def load_streak_map(cache_path: Path, ttl_hours: float = 48.0) -> dict[str, int]:
+    """Read {fingerprint: alive_streak} from alive_cache.json to prioritize long-lived nodes."""
+    if not cache_path.exists():
+        return {}
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    cutoff = time.time() - ttl_hours * 3600
+    streaks: dict[str, int] = {}
+    for entry in data.get("nodes", []):
+        if float(entry.get("last_seen_alive", 0)) < cutoff:
+            continue
+        fp = str(entry.get("fingerprint", "")).strip()
+        if fp:
+            streaks[fp] = int(entry.get("streak", 1))
+    return streaks
+
+
 def load_cached_nodes(
     cache_path: Path,
     ttl_hours: float,
@@ -195,6 +214,7 @@ def load_cached_nodes(
             continue
         node.from_cache = True
         node.last_seen_alive = ts
+        node.alive_streak = int(entry.get("streak", 1))
         node.is_whitelist_source = bool(entry.get("is_whitelist_source", False))
         node.source_priority = int(entry.get("source_priority", 2))
         node.sources.update(entry.get("sources", ["cache"]))

@@ -3,6 +3,9 @@
 Автообновляемые бесплатные VPN-подписки (только **VLESS Reality**, **XHTTP-Reality**, **gRPC-Reality** и **Hysteria2**) с **двухэтапной проверкой**: сначала реальный отсев из России через **Xray-core** (+ 64 КБ тест от ТСПУ), затем проверка **YouTube, Gemini, ChatGPT, Instagram, Discord, Twitch** и определение реальной страны выхода.  
 Подписки обновляются **автоматически каждый час** — достаточно добавить ссылку или отсканировать QR-код **один раз**.
 
+> **Удобный сайт (кнопка «Добавить в Happ в 1 клик», живые счётчики и зеркала):**  
+> 🌐 **https://notsawadawa177.github.io/vpn-keys-checker/**
+>
 > VPN из доступных источников! | [@minelacs](https://t.me/minelacs) — Он такой один!
 
 ## Готовые подписки для Happ (ссылки + QR-коды)
@@ -92,6 +95,24 @@
 </table>
 
 **Живой отчёт последней проверки:** [report.md (`subs`)](https://raw.githubusercontent.com/notsawadawa177/vpn-keys-checker/subs/report.md)
+
+<details>
+<summary><b>Запасные CDN-зеркала (jsDelivr — если без VPN не обновляется GitHub Raw)</b></summary>
+
+<br />
+
+Если на мобильной сети или при белых списках `raw.githubusercontent.com` не грузится, используйте зеркала через **jsDelivr** (кэш автоматически сбрасывается после каждого обновления):
+
+* **Всё сразу:** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/all.txt`
+* **Универсал:** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/universal.txt`
+* **YouTube:** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/youtube.txt`
+* **Нейросети (AI):** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/ai.txt`
+* **Соцсети:** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/socials.txt`
+* **Белые списки:** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/whitelist.txt`
+* **Белые списки (резерв):** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/whitelist_unverified.txt`
+* **Страны:** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/countries/<код>.txt` (например, `de.txt`, `nl.txt`, `pl.txt`)
+
+</details>
 
 <details>
 <summary><b>Подписки по странам (16 регионов — ссылки и QR-коды)</b></summary>

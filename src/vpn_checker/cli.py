@@ -9,7 +9,7 @@ from typing import Any
 import yaml
 
 from .checker import check_nodes
-from .collector import collect_nodes, load_ru_verified_pool
+from .collector import collect_nodes, load_ru_verified_pool, load_streak_map
 from .exporter import export_all, export_ru_pool
 from .xray_manager import ensure_xray_binary
 
@@ -141,6 +141,12 @@ async def run_pipeline(args: argparse.Namespace) -> int:
         if nodes:
             ru_pool_used = True
             source_stats = {"ru_verified_pool": len(nodes)}
+            # Attach historical stability streaks from alive_cache.json onto ru-pool nodes
+            ttl_h = float(chk_cfg.get("cache_ttl_hours", 48))
+            streak_map = load_streak_map(cache_path, ttl_h)
+            if streak_map:
+                for n in nodes:
+                    n.alive_streak = streak_map.get(n.fingerprint, 0)
         else:
             logging.warning("RU pool failover activated: %s", ru_pool_status)
 

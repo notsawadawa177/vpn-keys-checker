@@ -11,6 +11,7 @@ on:
     paths-ignore:
       - "README.md"
       - "assets/**"
+      - "docs/**"
   workflow_dispatch:
     inputs:
       max_general:
@@ -93,6 +94,12 @@ jobs:
           git commit -m "Update subscriptions: $(date -u +'%Y-%m-%d %H:%M UTC')"
           git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
           git push --force origin subs
+
+      - name: Purge jsDelivr CDN cache for updated mirrors
+        run: |
+          for f in all.txt universal.txt youtube.txt ai.txt socials.txt whitelist.txt whitelist_unverified.txt stats.json report.md; do
+            curl -fsS "https://purge.jsdelivr.net/gh/${{ github.repository }}@subs/${f}" >/dev/null || true
+          done
 
       - name: Keepalive main branch (prevent 60-day cron auto-disable)
         run: |

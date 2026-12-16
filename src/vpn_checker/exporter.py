@@ -354,13 +354,37 @@ def _geo_tier(country: str) -> int:
     return 2
 
 
+def _stability_tier(streak: int) -> int:
+    """Rank long-lived stable nodes above brand-new ephemeral ones."""
+    if streak >= 4:
+        return 0
+    if streak >= 2:
+        return 1
+    return 2
+
+
 def _sort_key_default(res: CheckResult) -> tuple[Any, ...]:
-    return (res.node.source_priority, _geo_tier(res.country), res.node.dpi_rank, res.latency_ms)
+    return (
+        res.node.source_priority,
+        _geo_tier(res.country),
+        _stability_tier(res.node.alive_streak),
+        res.node.dpi_rank,
+        -res.node.alive_streak,
+        res.latency_ms,
+    )
 
 
 def _sort_key_youtube(res: CheckResult) -> tuple[Any, ...]:
     speed_tier = 0 if res.youtube_kbps >= 150 else (1 if res.youtube_kbps >= 50 else 2)
-    return (res.node.source_priority, _geo_tier(res.country), speed_tier, res.node.dpi_rank, res.latency_ms)
+    return (
+        res.node.source_priority,
+        _geo_tier(res.country),
+        speed_tier,
+        _stability_tier(res.node.alive_streak),
+        res.node.dpi_rank,
+        -res.node.alive_streak,
+        res.latency_ms,
+    )
 
 
 def _sort_key_whitelist(res: CheckResult) -> tuple[Any, ...]:
@@ -368,8 +392,10 @@ def _sort_key_whitelist(res: CheckResult) -> tuple[Any, ...]:
     return (
         res.node.source_priority,
         foreign_exit,
+        _stability_tier(res.node.alive_streak),
         res.node.dpi_rank,
         -res.passed_services_count,
+        -res.node.alive_streak,
         res.latency_ms,
     )
 
@@ -397,6 +423,10 @@ def save_alive_cache(
 
     for res in alive_results:
         n = res.node
+        prev = merged.get(n.fingerprint, {})
+        prev_streak = max(int(prev.get("streak", 0)), n.alive_streak)
+        new_streak = min(prev_streak + 1, 999)
+        n.alive_streak = new_streak
         merged[n.fingerprint] = {
             "fingerprint": n.fingerprint,
             "raw_uri": n.raw_uri,
@@ -406,6 +436,7 @@ def save_alive_cache(
             "last_seen_alive": now,
             "country": res.country,
             "latency_ms": res.latency_ms,
+            "streak": new_streak,
         }
 
     cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -861,6 +892,7 @@ def export_all(
         "collected_unique": len(all_collected_nodes),
         "tested_xray": len(results),
         "alive_total": len(alive),
+        "stable_nodes_3plus": sum(1 for r in alive if r.node.alive_streak >= 3),
         "categories": {
             "all_mix": len(all_lines),
             "all_sections": all_section_counts,

@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FreeGate — Бесплатные VPN-подписки для РФ (Happ / VLESS Reality / Hysteria2)</title>
+  <meta name="description" content="Автообновляемые бесплатные VPN-подписки для Happ (VLESS Reality & Hysteria2) с двухэтапной проверкой из РФ и проверкой YouTube, Gemini, ChatGPT, Discord, Instagram." />
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
+  <style>
+    :root {
+      --bg: #090d16;
+      --bg-card: #111827;
+      --bg-card-hover: #162033;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-accent: rgba(56, 189, 248, 0.45);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #34d399;
+      --accent-glow: rgba(56, 189, 248, 0.16);
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background:
+        radial-gradient(900px 420px at 15% -10%, rgba(56, 189, 248, 0.14), transparent 60%),
+        radial-gradient(700px 380px at 85% 0%, rgba(52, 211, 153, 0.10), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 28px 18px 64px;
+    }
+
+    header {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo-badge {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      font-weight: 800;
+      color: #06101a;
+      box-shadow: 0 8px 24px rgba(56, 189, 248, 0.25);
+    }
+
+    .logo h1 {
+      font-size: 1.65rem;
+      letter-spacing: -0.02em;
+      font-weight: 800;
+    }
+
+    .logo p {
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    .header-links {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .pill-link {
+      text-decoration: none;
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      transition: 0.15s ease;
+    }
+
+    .pill-link:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: var(--border-accent);
+    }
+
+    .promo-banner {
+      background: linear-gradient(90deg, rgba(56, 189, 248, 0.12), rgba(52, 211, 153, 0.10));
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: 14px;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.92rem;
+    }
+
+    .promo-banner a {
+      color: var(--accent);
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    .promo-banner a:hover { text-decoration: underline; }
+
+    .status-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .stat-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+
+    .stat-label {
+      font-size: 0.78rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 4px;
+    }
+
+    .stat-value {
+      font-size: 1.15rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent-2);
+      box-shadow: 0 0 10px var(--accent-2);
+      flex-shrink: 0;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .section-title {
+      font-size: 1.2rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .mirror-toggle {
+      display: inline-flex;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 4px;
+      gap: 4px;
+    }
+
+    .mirror-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 7px 13px;
+      border-radius: 9px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+
+    .mirror-btn.active {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(52, 211, 153, 0.20));
+      color: var(--text);
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+      gap: 14px;
+      margin-bottom: 34px;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: 0.18s ease;
+    }
+
+    .card:hover {
+      background: var(--bg-card-hover);
+      border-color: rgba(255, 255, 255, 0.15);
+      transform: translateY(-1px);
+    }
+
+    .card.featured {
+      border-color: var(--border-accent);
+      background: linear-gradient(180deg, rgba(56, 189, 248, 0.08), var(--bg-card) 55%);
+    }
+
+    .card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .card-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .count-badge {
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.14);
+      color: var(--accent-2);
+      white-space: nowrap;
+    }
+
+    .count-badge.empty {
+      background: rgba(148, 163, 184, 0.12);
+      color: var(--muted);
+    }
+
+    .card-desc {
+      font-size: 0.87rem;
+      color: var(--muted);
+      flex: 1;
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 13px;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      text-decoration: none;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.11);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #22c55e);
+      color: #05111a;
+      border: none;
+      flex: 1;
+      font-weight: 700;
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.08);
+      background: linear-gradient(135deg, var(--accent), #22c55e);
+    }
+
+    .countries-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 12px;
+      margin-bottom: 34px;
+    }
+
+    .country-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .country-card .btn { padding: 7px 10px; font-size: 0.8rem; }
+
+    .note-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      color: var(--muted);
+      font-size: 0.88rem;
+      margin-bottom: 28px;
+    }
+
+    .note-box b { color: var(--text); }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding-top: 20px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+
+    footer a { color: var(--accent); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+
+    /* QR Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(3, 7, 15, 0.78);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 1000;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      background: #111827;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 18px;
+      padding: 22px;
+      max-width: 360px;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+
+    .modal h3 { font-size: 1.05rem; margin-bottom: 6px; }
+    .modal p { font-size: 0.82rem; color: var(--muted); margin-bottom: 14px; word-break: break-all; }
+
+    .qr-frame {
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 14px;
+      min-width: 240px;
+      min-height: 240px;
+    }
+
+    .qr-frame img, .qr-frame svg {
+      width: 220px;
+      height: 220px;
+      display: block;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: #10b981;
+      color: #03130d;
+      font-weight: 700;
+      font-size: 0.88rem;
+      padding: 10px 18px;
+      border-radius: 999px;
+      box-shadow: 0 12px 32px rgba(16, 185, 129, 0.35);
+      transition: transform 0.22s ease;
+      z-index: 1100;
+    }
+
+    .toast.show { transform: translateX(-50%) translateY(0); }
+
+    @media (max-width: 560px) {
+      .logo h1 { font-size: 1.35rem; }
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand-row">
+        <div class="logo">
+          <div class="logo-badge">FG</div>
+          <div>
+            <h1>FreeGate</h1>
+            <p>Бесплатные VPN-подписки для РФ • VLESS Reality &amp; Hysteria2</p>
+          </div>
+        </div>
+        <div class="header-links">
+          <a class="pill-link" href="https://github.com/notsawadawa177/vpn-keys-checker" target="_blank" rel="noopener">GitHub</a>
+          <a class="pill-link" href="https://raw.githubusercontent.com/notsawadawa177/vpn-keys-checker/subs/report.md" target="_blank" rel="noopener">Живой отчёт</a>
+          <a class="pill-link" href="https://t.me/minelacs" target="_blank" rel="noopener">@minelacs</a>
+        </div>
+      </div>
+
+      <div class="promo-banner">
+        <span>🛡️ <b>VPN из доступных источников!</b> Двухэтапная проверка: сначала пробив из РФ (+64 КБ анти-ТСПУ), затем YouTube, Gemini, ChatGPT, соцсети.</span>
+        <a href="https://t.me/minelacs" target="_blank" rel="noopener">@minelacs — Он такой один! →</a>
+      </div>
+    </header>
+
+    <section class="status-strip">
+      <div class="stat-box">
+        <div class="stat-label">Живых серверов</div>
+        <div class="stat-value"><span class="dot"></span><span id="stat-alive">загрузка…</span></div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Статус РФ-фильтра</div>
+        <div class="stat-value" id="stat-ru" style="font-size:0.95rem;">загрузка…</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Обновлено</div>
+        <div class="stat-value" id="stat-updated" style="font-size:0.95rem;">загрузка…</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Протоколы</div>
+        <div class="stat-value" style="font-size:0.95rem;">Reality • XHTTP • Hy2</div>
+      </div>
+    </section>
+
+    <div class="toolbar">
+      <h2 class="section-title">Основные подписки</h2>
+      <div class="mirror-toggle" role="group" aria-label="Выбор зеркала">
+        <button class="mirror-btn active" id="btn-mirror-raw" type="button">GitHub Raw (основной)</button>
+        <button class="mirror-btn" id="btn-mirror-cdn" type="button">CDN jsDelivr (резерв)</button>
+      </div>
+    </div>
+
+    <section class="grid" id="main-grid"></section>
+
+    <div class="toolbar">
+      <h2 class="section-title">Подписки по странам (реальный Exit IP)</h2>
+    </div>
+    <section class="countries-grid" id="countries-grid"></section>
+
+    <div class="note-box">
+      <b>Как подключиться:</b> установите <b>Happ</b> (iOS / Android / Windows / macOS). На телефоне просто нажмите <b>«Добавить в Happ»</b> — приложение откроется и само добавит подписку. На ПК нажмите <b>«QR»</b> и отсканируйте камерой внутри Happ (<code>+ → Сканировать QR</code>). Если без VPN не обновляется основной GitHub Raw — переключите сверху на <b>CDN jsDelivr</b>.
+    </div>
+
+    <footer>
+      <span>FreeGate • Бесплатные автообновляемые подписки для Happ / Xray</span>
+      <span><a href="https://t.me/minelacs" target="_blank" rel="noopener">@minelacs</a> • <a href="https://github.com/notsawadawa177/vpn-keys-checker" target="_blank" rel="noopener">Исходный код</a></span>
+    </footer>
+  </div>
+
+  <div class="modal-backdrop" id="qr-modal">
+    <div class="modal">
+      <h3 id="qr-title">QR-код</h3>
+      <p id="qr-url"></p>
+      <div class="qr-frame" id="qr-frame"></div>
+      <div class="actions" style="justify-content:center;">
+        <button class="btn" id="qr-copy-btn" type="button">📋 Скопировать</button>
+        <button class="btn" id="qr-close-btn" type="button">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast">Ссылка скопирована!</div>
+
+  <script>
+    const REPO = "notsawadawa177/vpn-keys-checker";
+    const BASES = {
+      raw: `https://raw.githubusercontent.com/${REPO}/subs`,
+      cdn: `https://cdn.jsdelivr.net/gh/${REPO}@subs`,
+    };
+    const STATIC_QR_BASE = `https://cdn.jsdelivr.net/gh/${REPO}@main/assets/qr`;
+
+    const MAIN_SUBS = [
+      { id: "all", file: "all.txt", statKey: "all_mix", icon: "⚡", title: "Всё сразу", desc: "Сбалансированный микс без дублей: Универсал + YT + AI + Соцсети + Белые списки + страны. Стабильные серверы сверху.", featured: true },
+      { id: "universal", file: "universal.txt", statKey: "universal", icon: "🌐", title: "Универсал", desc: "Только серверы, на которых одновременно работают YouTube, Gemini, ChatGPT, Instagram, Discord и Twitch." },
+      { id: "youtube", file: "youtube.txt", statKey: "youtube", icon: "▶️", title: "YouTube", desc: "Проверены на отсутствие бот-заглушки Google и адекватную скорость загрузки видео." },
+      { id: "ai", file: "ai.txt", statKey: "ai", icon: "🤖", title: "Нейросети (AI)", desc: "Проверены одновременно на Gemini и ChatGPT без геоблока и Google CAPTCHA." },
+      { id: "socials", file: "socials.txt", statKey: "socials", icon: "💬", title: "Соцсети", desc: "Доступ к Instagram, Discord и Twitch без ограничений." },
+      { id: "whitelist", file: "whitelist.txt", statKey: "whitelist_verified", icon: "🛡️", title: "Белые списки", desc: "Ключи из WL-источников, прошедшие реальную проверку Xray из РФ + сервисы." },
+      { id: "whitelist_unverified", file: "whitelist_unverified.txt", statKey: "whitelist_unverified", icon: "📡", title: "Белые списки (резерв)", desc: "Запасные WL-релеи на случай, если сервер принимает подключения строго с РФ-операторов." },
+    ];
+
+    const COUNTRIES = [
+      { cc: "NL", flag: "🇳🇱", name: "Нидерланды" },
+      { cc: "DE", flag: "🇩🇪", name: "Германия" },
+      { cc: "PL", flag: "🇵🇱", name: "Польша" },
+      { cc: "US", flag: "🇺🇸", name: "США" },
+      { cc: "FI", flag: "🇫🇮", name: "Финляндия" },
+      { cc: "FR", flag: "🇫🇷", name: "Франция" },
+      { cc: "EE", flag: "🇪🇪", name: "Эстония" },
+      { cc: "LV", flag: "🇱🇻", name: "Латвия" },
+      { cc: "LT", flag: "🇱🇹", name: "Литва" },
+      { cc: "SE", flag: "🇸🇪", name: "Швеция" },
+      { cc: "CH", flag: "🇨🇭", name: "Швейцария" },
+      { cc: "GB", flag: "🇬🇧", name: "Великобритания" },
+      { cc: "TR", flag: "🇹🇷", name: "Турция" },
+      { cc: "BG", flag: "🇧🇬", name: "Болгария" },
+      { cc: "SG", flag: "🇸🇬", name: "Сингапур" },
+      { cc: "JP", flag: "🇯🇵", name: "Япония" },
+    ];
+
+    let currentMirror = "raw";
+    let liveStats = null;
+    let currentModalUrl = "";
+
+    function subUrl(file) {
+      return `${BASES[currentMirror]}/${file}`;
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove("show"), 1800);
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast("Ссылка скопирована!");
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+        showToast("Ссылка скопирована!");
+      }
+    }
+
+    function openQrModal(title, url, staticQrPath) {
+      currentModalUrl = url;
+      document.getElementById("qr-title").textContent = title;
+      document.getElementById("qr-url").textContent = url;
+      const frame = document.getElementById("qr-frame");
+      frame.innerHTML = "";
+
+      if (typeof window.qrcode === "function") {
+        const qr = window.qrcode(0, "L");
+        qr.addData(url);
+        qr.make();
+        frame.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+      } else if (staticQrPath && currentMirror === "raw") {
+        const img = document.createElement("img");
+        img.src = `${STATIC_QR_BASE}/${staticQrPath}`;
+        img.alt = title;
+        frame.appendChild(img);
+      } else {
+        frame.textContent = "QR загружается…";
+      }
+
+      document.getElementById("qr-modal").classList.add("open");
+    }
+
+    function renderAll() {
+      const mainGrid = document.getElementById("main-grid");
+      mainGrid.innerHTML = "";
+      const cats = liveStats?.categories || {};
+
+      for (const item of MAIN_SUBS) {
+        const url = subUrl(item.file);
+        const cnt = cats[item.statKey];
+        const badgeText = typeof cnt === "number" ? `${cnt} нод` : "…";
+        const badgeCls = cnt === 0 ? "count-badge empty" : "count-badge";
+
+        const card = document.createElement("article");
+        card.className = item.featured ? "card featured" : "card";
+        card.innerHTML = `
+          <div class="card-head">
+            <div class="card-title"><span>${item.icon}</span><span>${item.title}</span></div>
+            <span class="${badgeCls}">${badgeText}</span>
+          </div>
+          <p class="card-desc">${item.desc}</p>
+          <div class="actions">
+            <a class="btn btn-primary" href="happ://add/${url}">➕ Добавить в Happ</a>
+            <button class="btn copy-btn" type="button">📋</button>
+            <button class="btn qr-btn" type="button">QR</button>
+          </div>
+        `;
+        card.querySelector(".copy-btn").addEventListener("click", () => copyText(url));
+        card.querySelector(".qr-btn").addEventListener("click", () =>
+          openQrModal(`${item.icon} ${item.title}`, url, `${item.id}.png`)
+        );
+        mainGrid.appendChild(card);
+      }
+
+      const cGrid = document.getElementById("countries-grid");
+      cGrid.innerHTML = "";
+      const cExp = liveStats?.countries_exported || {};
+
+      const sortedCountries = [...COUNTRIES].sort((a, b) => (cExp[b.cc] || 0) - (cExp[a.cc] || 0));
+      for (const c of sortedCountries) {
+        const file = `countries/${c.cc.toLowerCase()}.txt`;
+        const url = subUrl(file);
+        const cnt = cExp[c.cc];
+        const badgeText = liveStats ? `${cnt || 0} нод` : "…";
+        const badgeCls = liveStats && !cnt ? "count-badge empty" : "count-badge";
+
+        const card = document.createElement("article");
+        card.className = "country-card";
+        card.innerHTML = `
+          <div class="card-head">
+            <div class="card-title"><span>${c.flag}</span><span>${c.name}</span></div>
+            <span class="${badgeCls}">${badgeText}</span>
+          </div>
+          <div class="actions">
+            <a class="btn btn-primary" href="happ://add/${url}">➕ Happ</a>
+            <button class="btn copy-btn" type="button">📋</button>
+            <button class="btn qr-btn" type="button">QR</button>
+          </div>
+        `;
+        card.querySelector(".copy-btn").addEventListener("click", () => copyText(url));
+        card.querySelector(".qr-btn").addEventListener("click", () =>
+          openQrModal(`${c.flag} ${c.name}`, url, `countries/${c.cc.toLowerCase()}.png`)
+        );
+        cGrid.appendChild(card);
+      }
+    }
+
+    async function loadStats() {
+      const urls = [`${BASES.raw}/stats.json?t=${Date.now()}`, `${BASES.cdn}/stats.json`];
+      for (const u of urls) {
+        try {
+          const r = await fetch(u, { cache: "no-store" });
+          if (!r.ok) continue;
+          liveStats = await r.json();
+          break;
+        } catch {}
+      }
+
+      if (liveStats) {
+        document.getElementById("stat-alive").textContent = `${liveStats.alive_total} (стабильных: ${liveStats.stable_nodes_3plus ?? "—"})`;
+        const ruTxt = (liveStats.ru_pool_status || (liveStats.ru_pool_used ? "Активен" : "Прямой сбор"));
+        document.getElementById("stat-ru").textContent = ruTxt.length > 34 ? ruTxt.slice(0, 34) + "…" : ruTxt;
+        try {
+          const d = new Date(liveStats.updated_at.replace(" UTC", "Z").replace(" ", "T"));
+          document.getElementById("stat-updated").textContent = d.toLocaleString("ru-RU", {
+            day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"
+          });
+        } catch {
+          document.getElementById("stat-updated").textContent = liveStats.updated_at || "—";
+        }
+      } else {
+        document.getElementById("stat-alive").textContent = "онлайн";
+        document.getElementById("stat-ru").textContent = "РФ + GitHub";
+        document.getElementById("stat-updated").textContent = "каждые 2–4 ч";
+      }
+      renderAll();
+    }
+
+    document.getElementById("btn-mirror-raw").addEventListener("click", () => {
+      currentMirror = "raw";
+      document.getElementById("btn-mirror-raw").classList.add("active");
+      document.getElementById("btn-mirror-cdn").classList.remove("active");
+      renderAll();
+      showToast("Выбран основной GitHub Raw");
+    });
+
+    document.getElementById("btn-mirror-cdn").addEventListener("click", () => {
+      currentMirror = "cdn";
+      document.getElementById("btn-mirror-cdn").classList.add("active");
+      document.getElementById("btn-mirror-raw").classList.remove("active");
+      renderAll();
+      showToast("Выбран резервный CDN jsDelivr");
+    });
+
+    document.getElementById("qr-copy-btn").addEventListener("click", () => copyText(currentModalUrl));
+    document.getElementById("qr-close-btn").addEventListener("click", () => {
+      document.getElementById("qr-modal").classList.remove("open");
+    });
+    document.getElementById("qr-modal").addEventListener("click", (e) => {
+      if (e.target.id === "qr-modal") e.target.classList.remove("open");
+    });
+
+    renderAll();
+    loadStats();
+  </script>
+</body>
+</html>

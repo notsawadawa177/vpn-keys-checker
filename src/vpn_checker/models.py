@@ -23,6 +23,7 @@ class ProxyNode:
     is_whitelist_heuristic: bool = False
     from_cache: bool = False
     last_seen_alive: float = 0.0
+    alive_streak: int = 0
 
     @property
     def is_whitelist(self) -> bool:
