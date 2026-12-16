@@ -1,6 +1,6 @@
-# Очищенная база источников под топовые протоколы (VLESS Reality / XHTTP-Reality / gRPC-Reality / Hysteria2)
-# priority: 1 — проверенные по живому рейтингу РФ-лидеры
-# priority: 2 — добор свежих Reality и Hysteria2 (кураторские и протокольные фиды)
+# Очищенная база источников по итогам 3-дневного рейтинга (только VLESS Reality / XHTTP-Reality / gRPC-Reality / Hysteria2)
+# priority: 1 — проверенные РФ-лидеры с высоким выходом
+# priority: 2 — дополнительный добор Reality / Hy2
 
 general:
   # --- Priority 1: Доказавшие эффективность РФ-источники ---
@@ -24,11 +24,6 @@ general:
     priority: 1
     url: https://raw.githubusercontent.com/wlunlocker/vpn-configs/main/blacklist_vpn2.txt
 
-  - name: vsvavan2_rkn
-    type: github_raw
-    priority: 1
-    url: https://raw.githubusercontent.com/vsvavan2/vpn-config-rkn/main/output/all_working_keys.txt
-
   - name: subzio_hysteria2
     type: github_raw
     priority: 1
@@ -39,31 +34,11 @@ general:
     priority: 1
     url: https://raw.githubusercontent.com/Subzio/subzio/main/XHTTP.txt
 
-  # --- Priority 2: Новые свежие Reality и Hysteria2 источники ---
+  # --- Priority 2: Крупное рабочее РФ-зеркало (Reality + Hy2) ---
   - name: nikita29a_mirror1
     type: github_raw
     priority: 2
     url: https://raw.githubusercontent.com/nikita29a/FreeProxyList/main/mirror/1.txt
-
-  - name: nikita29a_mirror3
-    type: github_raw
-    priority: 2
-    url: https://raw.githubusercontent.com/nikita29a/FreeProxyList/main/mirror/3.txt
-
-  - name: matin_hy2
-    type: github_raw
-    priority: 2
-    url: https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/hysteria2.txt
-
-  - name: alirewa_sub1
-    type: github_raw
-    priority: 2
-    url: https://raw.githubusercontent.com/Alirewa/V2ray-Configs/main/sub1.txt
-
-  - name: radikal_top100
-    type: github_raw
-    priority: 2
-    url: https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt
 
 whitelist:
   # --- Priority 1: Доказавшие эффективность источники «Белых списков» РФ ---

@@ -498,11 +498,14 @@ def _update_source_history(
         encoding="utf-8",
     )
 
-    all_names = sorted(
-        set(configured_sources)
-        | set(current_by_source.keys())
-        | {s for e in entries for s in (e.get("sources") or {}).keys()}
-    )
+    # Show only currently active sources from sources.yaml so removed sources disappear immediately
+    if configured_sources:
+        all_names = sorted(set(configured_sources))
+    else:
+        all_names = sorted(
+            set(current_by_source.keys())
+            | {s for e in entries for s in (e.get("sources") or {}).keys()}
+        )
     total_runs = len(entries)
     summary: dict[str, dict[str, Any]] = {}
 

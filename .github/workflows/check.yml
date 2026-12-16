@@ -2,8 +2,9 @@ name: Update VPN Subscriptions
 
 on:
   schedule:
-    # Запуск каждый час (в 15 минут каждого часа)
-    - cron: "15 * * * *"
+    # Нечётная минута каждые 2 часа — GitHub реже пропускает такие cron-запуски,
+    # а основной мгновенный запуск приходит из SourceCraft через workflow_dispatch
+    - cron: "37 */2 * * *"
   push:
     branches:
       - main
