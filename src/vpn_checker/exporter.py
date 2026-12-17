@@ -724,10 +724,24 @@ def export_all(
             [r for r in cat_alive if r.youtube_ok],
             key=lambda r: (0 if r.youtube_kbps >= yt_min_kbps else 1, _sort_key_youtube(r)),
         )
-    ai_pool = sorted(
-        [r for r in cat_alive if r.ai_ok],
-        key=_sort_key_default,
-    )
+    ai_both = [r for r in cat_alive if r.ai_ok]
+    if len(ai_both) >= 15:
+        ai_pool = sorted(ai_both, key=_sort_key_default)
+    else:
+        # Keep dual-AI (Gemini+ChatGPT) strictly on top; soft-fill with GEM/GPT-only nodes if scarce
+        ai_any = [
+            r
+            for r in cat_alive
+            if r.services.get("gemini") or r.services.get("chatgpt")
+        ]
+        ai_pool = sorted(
+            ai_any,
+            key=lambda r: (
+                0 if r.ai_ok else 1,
+                0 if r.services.get("gemini") else 1,
+                _sort_key_default(r),
+            ),
+        )
     socials_pool = sorted(
         [r for r in cat_alive if r.socials_score >= 2],
         key=lambda r: (
@@ -808,9 +822,9 @@ def export_all(
         all_section_counts[prefix] = taken
 
     _take(universal_pool, int(quotas.get("universal", 15)), "Универсал")
+    _take(ai_pool, int(quotas.get("ai", 12)), "AI")
     _take(games_pool, int(quotas.get("games", 12)), "Игры")
     _take(youtube_pool, int(quotas.get("youtube", 12)), "YT")
-    _take(ai_pool, int(quotas.get("ai", 12)), "AI")
     _take(socials_pool, int(quotas.get("socials", 10)), "Social")
     _take(whitelist_pool, int(quotas.get("whitelist", 15)), "WL")
 

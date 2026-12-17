@@ -95,25 +95,40 @@ async def _verify_sustained_bytes(
     min_bytes: int,
     extra_urls: tuple[str, ...] = (),
 ) -> tuple[bool, int]:
-    """Verify tunnel transfers at least `min_bytes` of HTTPS body without 16KB/1s stalling."""
+    """Verify tunnel transfers at least `min_bytes` of raw HTTPS bytes without 16KB/1s stalling."""
     if min_bytes <= 0:
         return True, 0
+    # Primary returns exact min_bytes without touching Google before YouTube/Gemini checks;
+    # fallbacks are large static assets on independent CDNs with explicit resp.close().
     urls = (
         f"https://speed.cloudflare.com/__down?bytes={min_bytes}",
-        "https://raw.githubusercontent.com/XTLS/Xray-core/main/README.md",
+        "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js",
+        "https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.js",
         *extra_urls,
     )
+    dl_timeout = aiohttp.ClientTimeout(total=5.0, connect=3.5)
+    req_headers = {
+        "Accept-Encoding": "identity",
+        "Range": f"bytes=0-{min_bytes - 1}",
+    }
     for url in urls:
         try:
             t_req = time.perf_counter()
-            async with session.get(url) as resp:
-                if resp.status != 200:
+            async with session.get(
+                url,
+                headers=req_headers,
+                timeout=dl_timeout,
+            ) as resp:
+                if resp.status not in (200, 206):
+                    resp.close()
                     continue
                 received = 0
                 async for chunk in resp.content.iter_chunked(16384):
                     received += len(chunk)
                     if received >= min_bytes:
+                        resp.close()
                         return True, int((time.perf_counter() - t_req) * 1000)
+                resp.close()
         except Exception:
             continue
     return False, 99999
@@ -169,8 +184,12 @@ async def _probe_base(
             base_ok = False
 
             # Primary: Cloudflare trace returns both real exit IP and ISO country in ~200 bytes
+            # Keep a crisp 3.5s timeout so nodes with slow/blocked CF fail over quickly
             try:
-                async with session.get("https://www.cloudflare.com/cdn-cgi/trace") as resp:
+                async with session.get(
+                    "https://www.cloudflare.com/cdn-cgi/trace",
+                    timeout=aiohttp.ClientTimeout(total=3.5, connect=2.5),
+                ) as resp:
                     if resp.status == 200:
                         text = await resp.text(errors="ignore")
                         latency_ms = int((time.perf_counter() - t0) * 1000)
@@ -189,7 +208,10 @@ async def _probe_base(
             # Fallback: gstatic generate_204 + optional ipinfo/ip-api lookup
             if not base_ok:
                 t1 = time.perf_counter()
-                async with session.get("https://www.gstatic.com/generate_204") as resp:
+                async with session.get(
+                    "https://www.gstatic.com/generate_204",
+                    timeout=aiohttp.ClientTimeout(total=3.5, connect=2.5),
+                ) as resp:
                     if resp.status not in (200, 204):
                         return False, 99999, "", "XX", f"http_{resp.status}"
                     latency_ms = int((time.perf_counter() - t1) * 1000)
@@ -355,11 +377,18 @@ async def _check_gemini(
         _chk_api_geo(),
         _chk_web_app(),
     )
-    if not api_ok:
+    # Hard veto if Google API explicitly reports geoblock / 403 / 429
+    if api_note in ("google_geo_blocked",) or api_note.startswith("api_http_"):
         return False, api_note
     if not web_ok:
         return False, web_note
-    return True, f"{web_note}+{api_note}"
+    if api_ok:
+        return True, f"{web_note}+{api_note}"
+    # If real /app shell loaded cleanly (200 + WIZ_global_data) and API only had a transient timeout,
+    # allow it; login redirects still strictly require api_geo_ok.
+    if web_note == "web_app_ok" and api_note == "api_TimeoutError":
+        return True, "web_app_ok_api_timeout"
+    return False, api_note
 
 
 async def _check_chatgpt(
@@ -763,9 +792,10 @@ async def check_nodes(
     batch_size = int(chk_cfg.get("xray_batch_size", 180))
     base_port = int(chk_cfg.get("xray_base_port", 20000))
     startup_wait = float(chk_cfg.get("xray_startup_wait_sec", 2.5))
-    base_timeout = float(chk_cfg.get("base_timeout_sec", 4.5))
-    svc_timeout = float(chk_cfg.get("service_timeout_sec", 6.5))
-    svc_concurrency = int(chk_cfg.get("service_concurrency", 120))
+    base_timeout = float(chk_cfg.get("base_timeout_sec", 6.0))
+    base_concurrency = int(chk_cfg.get("base_concurrency", 40))
+    svc_timeout = float(chk_cfg.get("service_timeout_sec", 8.5))
+    svc_concurrency = int(chk_cfg.get("service_concurrency", 40))
     max_latency = int(chk_cfg.get("max_latency_ms", 4500))
     if ru_check_mode:
         max_latency = max(max_latency, 7000)
@@ -786,18 +816,26 @@ async def check_nodes(
             if not mapping:
                 continue
 
-            # Stage 2: RU 256KB+2nd-conn anti-TSPU check OR base HTTPS + 128KB sustained check
-            if ru_check_mode:
-                base_tasks = [
-                    _probe_ru_payload(port, max(base_timeout, 7.5), ru_payload_bytes)
-                    for _, port in mapping
-                ]
-            else:
-                base_tasks = [
-                    _probe_base(port, max(base_timeout, 5.5), base_payload_bytes)
-                    for _, port in mapping
-                ]
-            base_outcomes = await asyncio.gather(*base_tasks)
+            # Stage 2: RU 256KB+2nd-conn anti-TSPU check OR base HTTPS + 64KB sustained check
+            base_sem = asyncio.Semaphore(base_concurrency)
+
+            async def _run_base(port: int) -> tuple[bool, int, str, str, str]:
+                async with base_sem:
+                    hard_cap = 18.0 if ru_check_mode else 16.0
+                    try:
+                        if ru_check_mode:
+                            return await asyncio.wait_for(
+                                _probe_ru_payload(port, max(base_timeout, 7.5), ru_payload_bytes),
+                                timeout=hard_cap,
+                            )
+                        return await asyncio.wait_for(
+                            _probe_base(port, max(base_timeout, 5.5), base_payload_bytes),
+                            timeout=hard_cap,
+                        )
+                    except asyncio.TimeoutError:
+                        return False, 99999, "", "XX", "base_hard_timeout"
+
+            base_outcomes = await asyncio.gather(*(_run_base(port) for _, port in mapping))
 
             batch_alive: list[tuple[CheckResult, int]] = []
             for (node, port), (ok, latency, ip, country, err) in zip(mapping, base_outcomes):
@@ -820,7 +858,9 @@ async def check_nodes(
                 total_batches,
                 len(batch_alive),
                 len(mapping),
-                f"RU {ru_payload_bytes // 1024}KB+2nd" if ru_check_mode else "base HTTPS+128KB",
+                f"RU {ru_payload_bytes // 1024}KB+2nd"
+                if ru_check_mode
+                else f"base HTTPS+{base_payload_bytes // 1024}KB",
             )
 
             # Stage 3: service checks on alive nodes while Xray batch is still up
