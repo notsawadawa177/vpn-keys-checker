@@ -114,9 +114,9 @@ def _build_canonical_happ_uri(node: ProxyNode) -> str:
         sni = p.get("sni") or p.get("host") or node.host
         if sni:
             q.append(("sni", sni))
-        # Reality requires a valid uTLS fingerprint; default to chrome if missing/empty/unsafe
+        # Reality requires a valid stable uTLS fingerprint; normalize empty/unsafe/random to chrome
         fp = (p.get("fp") or "").strip()
-        if not fp or fp.lower() == "unsafe":
+        if not fp or fp.lower() in ("unsafe", "random", "randomized"):
             fp = "chrome"
         q.append(("fp", fp))
 
@@ -160,7 +160,9 @@ def _build_canonical_happ_uri(node: ProxyNode) -> str:
         sni = p.get("sni") or p.get("host") or node.host
         if sni:
             q.append(("sni", sni))
-        fp = (p.get("fp") or "").strip() or "chrome"
+        fp = (p.get("fp") or "").strip()
+        if not fp or fp.lower() in ("unsafe", "random", "randomized"):
+            fp = "chrome"
         q.append(("fp", fp))
         if node.security == "reality":
             if p.get("pbk"):
@@ -241,11 +243,16 @@ COMMON_DECOY_SNI_DOMAINS = {
     "icloud.com",
     "microsoft.com",
     "amazon.com",
+    "awsstatic.com",
     "samsung.com",
+    "asus.com",
+    "logitech.com",
     "bing.com",
     "amd.com",
     "nvidia.com",
     "yahoo.com",
+    "google.com",
+    "googleapis.com",
     "sony.ee",
     "yandex.ru",
     "yandex.net",
@@ -257,6 +264,12 @@ COMMON_DECOY_SNI_DOMAINS = {
     "ozon.ru",
     "wb.ru",
     "wildberries.ru",
+    "lamoda.ru",
+    "rutube.ru",
+    "kinopoisk.ru",
+    "dzen.ru",
+    "2gis.ru",
+    "habr.com",
     "sberbank.ru",
     "gosuslugi.ru",
     "mail.ru",
@@ -264,7 +277,22 @@ COMMON_DECOY_SNI_DOMAINS = {
     "tbank.ru",
     "mts.ru",
     "rt.ru",
+    "cdek.ru",
+    "dns-shop.ru",
+    "mvideo.ru",
 }
+
+
+def _sni_trust_tier(sni: str) -> int:
+    """Prefer clean major decoy / Russian whitelist SNIs over random VPN-farm domains."""
+    dom = _base_domain(sni)
+    if not dom:
+        return 1
+    if dom in COMMON_DECOY_SNI_DOMAINS:
+        return 0
+    if dom.endswith((".ru", ".su", ".xn--p1ai")):
+        return 0
+    return 1
 
 
 def _base_domain(name: str) -> str:
@@ -369,6 +397,7 @@ def _sort_key_default(res: CheckResult) -> tuple[Any, ...]:
     return (
         res.node.source_priority,
         _geo_tier(res.country),
+        _sni_trust_tier(res.node.sni),
         _stability_tier(res.node.alive_streak),
         res.node.dpi_rank,
         -res.node.alive_streak,
@@ -381,6 +410,7 @@ def _sort_key_youtube(res: CheckResult) -> tuple[Any, ...]:
     return (
         res.node.source_priority,
         _geo_tier(res.country),
+        _sni_trust_tier(res.node.sni),
         speed_tier,
         _stability_tier(res.node.alive_streak),
         res.node.dpi_rank,
@@ -406,6 +436,7 @@ def _sort_key_games(res: CheckResult) -> tuple[Any, ...]:
         0 if res.services.get("discord") else 1,
         res.node.source_priority,
         _geo_tier(res.country),
+        _sni_trust_tier(res.node.sni),
         _stability_tier(res.node.alive_streak),
         _ru_ping_tier(res.node.ru_latency_ms),
         res.node.game_transport_rank,
@@ -704,6 +735,7 @@ def export_all(
             0 if r.services.get("discord") else 1,
             r.node.source_priority,
             _geo_tier(r.country),
+            _sni_trust_tier(r.node.sni),
             _stability_tier(r.node.alive_streak),
             r.node.dpi_rank,
             r.latency_ms,
@@ -964,7 +996,7 @@ def export_all(
         "updated_at": now_str,
         "ru_pool_used": ru_pool_used,
         "ru_pool_status": ru_pool_status or (
-            "Активен (проверено из РФ + 64КБ анти-ТСПУ)"
+            "Активен (проверено из РФ + 256КБ анти-ТСПУ)"
             if ru_pool_used
             else "Прямой сбор из РФ-источников"
         ),
@@ -1003,7 +1035,7 @@ def export_all(
 
 def _write_report_md(path: Path, stats: dict[str, Any]) -> None:
     ru_mode_str = stats.get("ru_pool_status") or (
-        "Активен (проверено из РФ + 64КБ анти-ТСПУ)"
+        "Активен (проверено из РФ + 256КБ анти-ТСПУ)"
         if stats.get("ru_pool_used")
         else "Нет (прямой сбор из РФ-источников)"
     )

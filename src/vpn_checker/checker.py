@@ -90,57 +90,84 @@ def _make_proxy_session(port: int, timeout_sec: float) -> aiohttp.ClientSession:
     )
 
 
+async def _verify_sustained_bytes(
+    session: aiohttp.ClientSession,
+    min_bytes: int,
+    extra_urls: tuple[str, ...] = (),
+) -> tuple[bool, int]:
+    """Verify tunnel transfers at least `min_bytes` of HTTPS body without 16KB/1s stalling."""
+    if min_bytes <= 0:
+        return True, 0
+    urls = (
+        f"https://speed.cloudflare.com/__down?bytes={min_bytes}",
+        "https://raw.githubusercontent.com/XTLS/Xray-core/main/README.md",
+        *extra_urls,
+    )
+    for url in urls:
+        try:
+            t_req = time.perf_counter()
+            async with session.get(url) as resp:
+                if resp.status != 200:
+                    continue
+                received = 0
+                async for chunk in resp.content.iter_chunked(16384):
+                    received += len(chunk)
+                    if received >= min_bytes:
+                        return True, int((time.perf_counter() - t_req) * 1000)
+        except Exception:
+            continue
+    return False, 99999
+
+
 async def _probe_ru_payload(
     port: int,
     timeout_sec: float,
-    min_bytes: int = 65536,
+    min_bytes: int = 262144,
 ) -> tuple[bool, int, str, str, str]:
-    """Russia Stage-1 probe: verify tunnel transfers >= 64KB to defeat TSPU 16KB throttling."""
-    t0 = time.perf_counter()
-    # Endpoints that reliably serve >= 64KB over HTTPS through any working tunnel
-    test_urls = (
-        f"https://speed.cloudflare.com/__down?bytes={min_bytes}",
-        "https://raw.githubusercontent.com/XTLS/Xray-core/main/README.md",
-        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-    )
+    """Russia Stage-1 probe: transfer >= 256KB + verify a fresh 2nd connection survives."""
     try:
-        async with _make_proxy_session(port, max(timeout_sec, 6.0)) as session:
-            for url in test_urls:
+        async with _make_proxy_session(port, max(timeout_sec, 7.5)) as session:
+            ok_dl, dl_ms = await _verify_sustained_bytes(
+                session,
+                min_bytes,
+                extra_urls=("https://www.youtube.com/watch?v=dQw4w9WgXcQ",),
+            )
+            if not ok_dl:
+                return False, 99999, "", "XX", "ru_payload_failed"
+
+        # Brief pause + brand-new connection catches 1-second drops & strict limitIp kicks
+        await asyncio.sleep(0.15)
+        async with _make_proxy_session(port, 4.0) as session2:
+            for ping_url in (
+                "https://www.gstatic.com/generate_204",
+                "https://www.cloudflare.com/cdn-cgi/trace",
+            ):
                 try:
-                    t_req = time.perf_counter()
-                    async with session.get(url) as resp:
-                        if resp.status != 200:
-                            continue
-                        received = 0
-                        async for chunk in resp.content.iter_chunked(16384):
-                            received += len(chunk)
-                            if received >= min_bytes:
-                                dl_ms = int((time.perf_counter() - t_req) * 1000)
-                                # Measure clean RU HTTP RTT on the warm tunnel for gaming ranking
-                                rtt_ms = dl_ms
-                                try:
-                                    t_ping = time.perf_counter()
-                                    async with session.get(
-                                        "https://www.gstatic.com/generate_204",
-                                        timeout=aiohttp.ClientTimeout(total=2.5),
-                                    ) as p_resp:
-                                        if p_resp.status in (200, 204):
-                                            rtt_ms = int((time.perf_counter() - t_ping) * 1000)
-                                except Exception:
-                                    pass
-                                return True, rtt_ms, "", "XX", ""
+                    t_ping = time.perf_counter()
+                    async with session2.get(ping_url) as p_resp:
+                        if p_resp.status in (200, 204):
+                            rtt_ms = int((time.perf_counter() - t_ping) * 1000)
+                            return True, rtt_ms, "", "XX", ""
                 except Exception:
                     continue
-            return False, 99999, "", "XX", "ru_payload_failed"
+            return False, 99999, "", "XX", "ru_second_conn_failed"
     except Exception as exc:
         return False, 99999, "", "XX", type(exc).__name__
 
 
-async def _probe_base(port: int, timeout_sec: float) -> tuple[bool, int, str, str, str]:
-    """Verify real HTTPS traffic through proxy and obtain latency + real exit IP/country."""
+async def _probe_base(
+    port: int,
+    timeout_sec: float,
+    min_bytes: int = 131072,
+) -> tuple[bool, int, str, str, str]:
+    """Verify real HTTPS traffic, Exit IP/country, and sustained >=128KB payload transfer."""
     t0 = time.perf_counter()
     try:
-        async with _make_proxy_session(port, timeout_sec) as session:
+        async with _make_proxy_session(port, max(timeout_sec, 5.5)) as session:
+            latency_ms = 99999
+            ip, loc = "", "XX"
+            base_ok = False
+
             # Primary: Cloudflare trace returns both real exit IP and ISO country in ~200 bytes
             try:
                 async with session.get("https://www.cloudflare.com/cdn-cgi/trace") as resp:
@@ -155,16 +182,18 @@ async def _probe_base(port: int, timeout_sec: float) -> tuple[bool, int, str, st
                         ip = kv.get("ip", "")
                         loc = kv.get("loc", "XX").upper()
                         if ip:
-                            return True, latency_ms, ip, loc, ""
+                            base_ok = True
             except Exception:
                 pass
 
             # Fallback: gstatic generate_204 + optional ipinfo/ip-api lookup
-            t1 = time.perf_counter()
-            async with session.get("https://www.gstatic.com/generate_204") as resp:
-                if resp.status in (200, 204):
+            if not base_ok:
+                t1 = time.perf_counter()
+                async with session.get("https://www.gstatic.com/generate_204") as resp:
+                    if resp.status not in (200, 204):
+                        return False, 99999, "", "XX", f"http_{resp.status}"
                     latency_ms = int((time.perf_counter() - t1) * 1000)
-                    ip, loc = "", "XX"
+                    base_ok = True
                     try:
                         async with session.get(
                             "http://ip-api.com/json/?fields=status,countryCode,query",
@@ -189,8 +218,14 @@ async def _probe_base(port: int, timeout_sec: float) -> tuple[bool, int, str, st
                                         loc = cc2
                         except Exception:
                             pass
-                    return True, latency_ms, ip, loc, ""
-                return False, 99999, "", "XX", f"http_{resp.status}"
+
+            # Reject ping-only / 1-second-drop / severely throttled nodes before service checks
+            if min_bytes > 0:
+                ok_dl, _ = await _verify_sustained_bytes(session, min_bytes)
+                if not ok_dl:
+                    return False, 99999, ip, loc, "base_payload_stalled"
+
+            return True, latency_ms, ip, loc, ""
     except Exception as exc:
         return False, 99999, "", "XX", type(exc).__name__
 
@@ -232,46 +267,99 @@ async def _check_youtube(session: aiohttp.ClientSession) -> tuple[bool, str, flo
         return False, type(exc).__name__, 0.0
 
 
+# Standard Google GDPR consent cookie so EU IPs reach /app instead of consent.google.com
+GEMINI_CONSENT_COOKIES = {
+    "SOCS": "CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmVuIAEaBgiAo_CmBg",
+}
+
+
 async def _check_gemini(
     session: aiohttp.ClientSession,
     country: str,
     ai_blocked: set[str],
 ) -> tuple[bool, str]:
+    """Dual Gemini verification: Google authoritative GeoIP API + real /app web shell."""
     if country in ai_blocked or country == "XX":
         return False, f"geo_{country}"
-    try:
-        # Check web endpoint without auto-redirects to avoid EU consent/app redirect loops
-        # and to cleanly detect Google IP CAPTCHA (sorry/index) or region blocks.
-        async with session.get("https://gemini.google.com/", allow_redirects=False) as resp:
-            if resp.status in (301, 302, 303, 307, 308):
-                loc = resp.headers.get("Location", "").lower()
-                if "sorry/index" in loc:
-                    return False, "google_captcha"
-                if "unsupported" in loc or "/faq" in loc:
-                    return False, "geo_redirect"
-                if any(
-                    ok_host in loc
-                    for ok_host in ("gemini.google.com", "accounts.google.com", "consent.google.com")
+
+    async def _chk_api_geo() -> tuple[bool, str]:
+        # Google checks its own IP GeoIP database before validating the API key.
+        # Blocked/RU-flagged EU VPS IPs return "User location is not supported for the API use".
+        url = "https://generativelanguage.googleapis.com/v1beta/models?key=AIzaSyDummyKeyForGeoTest000000000000000"
+        try:
+            async with session.get(url) as resp:
+                body = (await resp.content.read(2048)).decode("utf-8", errors="ignore").lower()
+                if (
+                    "location is not supported" in body
+                    or "not supported for the api use" in body
+                    or "unsupported region" in body
                 ):
-                    return True, "ok_redirect"
-                return False, "unexpected_redirect"
+                    return False, "google_geo_blocked"
+                if resp.status in (403, 429) or resp.status >= 500:
+                    return False, f"api_http_{resp.status}"
+                if "api key not valid" in body or "api_key_invalid" in body:
+                    return True, "api_geo_ok"
+                return False, f"api_unexpected_{resp.status}"
+        except Exception as exc:
+            return False, f"api_{type(exc).__name__}"
 
-            if resp.status != 200:
-                return False, f"http_{resp.status}"
+    async def _chk_web_app() -> tuple[bool, str]:
+        url = "https://gemini.google.com/app"
+        try:
+            # Follow at most 1 same-host redirect (e.g. locale query), never blindly trust consent redirects
+            for _ in range(2):
+                async with session.get(
+                    url,
+                    allow_redirects=False,
+                    cookies=GEMINI_CONSENT_COOKIES,
+                ) as resp:
+                    if resp.status in (301, 302, 303, 307, 308):
+                        loc = resp.headers.get("Location", "")
+                        loc_l = loc.lower()
+                        if "sorry/index" in loc_l:
+                            return False, "google_captcha"
+                        if "unsupported" in loc_l or "/faq" in loc_l:
+                            return False, "geo_redirect"
+                        if "consent.google.com" in loc_l:
+                            return False, "consent_redirect"
+                        if loc_l.startswith("https://gemini.google.com/"):
+                            url = loc
+                            continue
+                        if "accounts.google.com" in loc_l:
+                            # Login wall without CAPTCHA/geo-block: allowed only if API GeoIP also passes
+                            return True, "web_login_ok"
+                        return False, "unexpected_redirect"
 
-            body = (await resp.content.read(32768)).decode("utf-8", errors="ignore").lower()
-            blocked_markers = (
-                "gemini isn't currently supported in your country",
-                "gemini is not currently supported in your country",
-                "not available in your country",
-                "unsupported region",
-                "unusual traffic from your computer network",
-            )
-            if any(m in body for m in blocked_markers):
-                return False, "geo_blocked"
-            return True, "ok"
-    except Exception as exc:
-        return False, type(exc).__name__
+                    if resp.status != 200:
+                        return False, f"web_http_{resp.status}"
+
+                    body = (await resp.content.read(65536)).decode("utf-8", errors="ignore").lower()
+                    blocked_markers = (
+                        "gemini isn't currently supported in your country",
+                        "gemini is not currently supported in your country",
+                        "not available in your country",
+                        "unsupported region",
+                        "unusual traffic from your computer network",
+                        "our systems have detected unusual traffic",
+                    )
+                    if any(m in body for m in blocked_markers):
+                        return False, "web_geo_blocked"
+                    if "wiz_global_data" in body or "bard" in body:
+                        return True, "web_app_ok"
+                    return False, "web_unexpected_body"
+            return False, "web_redirect_loop"
+        except Exception as exc:
+            return False, f"web_{type(exc).__name__}"
+
+    (api_ok, api_note), (web_ok, web_note) = await asyncio.gather(
+        _chk_api_geo(),
+        _chk_web_app(),
+    )
+    if not api_ok:
+        return False, api_note
+    if not web_ok:
+        return False, web_note
+    return True, f"{web_note}+{api_note}"
 
 
 async def _check_chatgpt(
@@ -647,7 +735,8 @@ async def check_nodes(
     """Run full multi-stage verification: TCP prefilter -> Xray batches -> service checks."""
     chk_cfg = settings_cfg.get("checker", {})
     ai_blocked = set(settings_cfg.get("ai_blocked_countries", ["RU", "BY", "CN", "HK", "IR"]))
-    ru_payload_bytes = int(chk_cfg.get("ru_payload_bytes", 65536))
+    ru_payload_bytes = int(chk_cfg.get("ru_payload_bytes", 262144))
+    base_payload_bytes = int(chk_cfg.get("base_payload_bytes", 131072))
 
     # Cap candidates while keeping whitelist and general pools balanced & protocol-diverse
     max_gen = int(chk_cfg.get("max_candidates_general", 2000))
@@ -661,7 +750,7 @@ async def check_nodes(
         len(candidates),
         len(wl_pool),
         len(gen_pool),
-        "RU-64KB" if ru_check_mode else "FULL",
+        f"RU-{ru_payload_bytes // 1024}KB" if ru_check_mode else "FULL",
     )
 
     # Stage 1: fast TCP prefilter
@@ -697,14 +786,17 @@ async def check_nodes(
             if not mapping:
                 continue
 
-            # Stage 2: RU 64KB anti-TSPU check OR base HTTPS + Exit IP check
+            # Stage 2: RU 256KB+2nd-conn anti-TSPU check OR base HTTPS + 128KB sustained check
             if ru_check_mode:
                 base_tasks = [
-                    _probe_ru_payload(port, max(base_timeout, 6.5), ru_payload_bytes)
+                    _probe_ru_payload(port, max(base_timeout, 7.5), ru_payload_bytes)
                     for _, port in mapping
                 ]
             else:
-                base_tasks = [_probe_base(port, base_timeout) for _, port in mapping]
+                base_tasks = [
+                    _probe_base(port, max(base_timeout, 5.5), base_payload_bytes)
+                    for _, port in mapping
+                ]
             base_outcomes = await asyncio.gather(*base_tasks)
 
             batch_alive: list[tuple[CheckResult, int]] = []
@@ -728,7 +820,7 @@ async def check_nodes(
                 total_batches,
                 len(batch_alive),
                 len(mapping),
-                "RU 64KB" if ru_check_mode else "base HTTPS",
+                f"RU {ru_payload_bytes // 1024}KB+2nd" if ru_check_mode else "base HTTPS+128KB",
             )
 
             # Stage 3: service checks on alive nodes while Xray batch is still up

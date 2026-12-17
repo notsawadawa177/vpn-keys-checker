@@ -156,6 +156,24 @@ def _get_q(qs: dict[str, list[str]], key: str, default: str = "") -> str:
     return vals[0].strip()
 
 
+def _is_ip_literal(value: str) -> bool:
+    v = (value or "").strip().strip("[]")
+    if not v:
+        return False
+    try:
+        ipaddress.ip_address(v)
+        return True
+    except ValueError:
+        return False
+
+
+def _normalize_fp(fp: str) -> str:
+    val = (fp or "").strip()
+    if not val or val.lower() in ("unsafe", "random", "randomized"):
+        return "chrome"
+    return val
+
+
 def _is_blocked_sni(sni: str, blocked_sni: tuple[str, ...]) -> bool:
     c = (sni or "").strip().lower().rstrip(".")
     if not c or not blocked_sni:
@@ -266,12 +284,14 @@ def _parse_vless(
 
     sni = _get_q(qs, "sni") or _get_q(qs, "peer") or _get_q(qs, "host")
     pbk = _get_q(qs, "pbk")
-    if security == "reality" and not pbk:
-        return None
+    if security == "reality":
+        if not pbk:
+            return None
+        # RFC 6066 forbids IP literals in SNI; Reality requires a real domain decoy
+        if not sni or _is_ip_literal(sni):
+            return None
 
-    fp_val = _get_q(qs, "fp", "chrome")
-    if not fp_val or fp_val.lower() == "unsafe":
-        fp_val = "chrome"
+    fp_val = _normalize_fp(_get_q(qs, "fp", "chrome"))
 
     params = {
         "uuid": uuid,
@@ -356,13 +376,14 @@ def _parse_trojan(
 
     sni = _get_q(qs, "sni") or _get_q(qs, "peer") or _get_q(qs, "host") or host
     pbk = _get_q(qs, "pbk")
-    if security == "reality" and not pbk:
-        return None
+    if security == "reality":
+        if not pbk or not sni or _is_ip_literal(sni):
+            return None
 
     params = {
         "password": password,
         "sni": sni,
-        "fp": _get_q(qs, "fp", "chrome"),
+        "fp": _normalize_fp(_get_q(qs, "fp", "chrome")),
         "pbk": pbk,
         "sid": _get_q(qs, "sid"),
         "spx": unquote(_get_q(qs, "spx")),

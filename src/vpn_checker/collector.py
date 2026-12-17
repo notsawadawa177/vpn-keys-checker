@@ -90,6 +90,7 @@ def load_ru_verified_pool(
     require_tls_or_reality: bool,
     wl_suffixes: tuple[str, ...],
     wl_excludes: tuple[str, ...],
+    blocked_sni: tuple[str, ...] = (),
     require_reality_for_vless: bool = False,
     allowed_vless_transports: set[str] | None = None,
 ) -> tuple[list[ProxyNode], str]:
@@ -126,7 +127,7 @@ def load_ru_verified_pool(
             require_tls_or_reality=require_tls_or_reality,
             wl_suffixes=wl_suffixes,
             wl_excludes=wl_excludes,
-            blocked_sni=(),  # Already verified from inside Russia!
+            blocked_sni=blocked_sni,  # Enforce toxic SNI filter even on ru-pool (DC TSPU < home ISP TSPU)
             require_reality_for_vless=require_reality_for_vless,
             allowed_vless_transports=allowed_vless_transports,
         )
@@ -147,7 +148,7 @@ def load_ru_verified_pool(
         )
         return [], f"РЕЗЕРВ (в ru-pool мало нод: {len(nodes)} < {min_nodes} → прямой сбор)"
 
-    status = f"Активен (возраст {age_hours:.1f}ч, {len(nodes)} нод, 64КБ анти-ТСПУ)"
+    status = f"Активен (возраст {age_hours:.1f}ч, {len(nodes)} нод, 256КБ анти-ТСПУ)"
     logger.info("Loaded %d Russia-verified nodes from %s (age=%.1fh)", len(nodes), ru_pool_path, age_hours)
     return nodes, status
 
@@ -310,8 +311,7 @@ async def collect_nodes(
                 require_tls_or_reality=require_tls,
                 wl_suffixes=wl_suffixes,
                 wl_excludes=wl_excludes,
-                # Do not discard curated Russian whitelist keys by generic SNI heuristics
-                blocked_sni=() if is_wl_src else blocked_sni,
+                blocked_sni=blocked_sni,
                 require_reality_for_vless=require_reality_vless,
                 allowed_vless_transports=allowed_vless_tr,
             )

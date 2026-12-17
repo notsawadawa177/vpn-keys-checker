@@ -135,6 +135,7 @@ async def run_pipeline(args: argparse.Namespace) -> int:
             require_tls_or_reality=bool(proto_cfg.get("require_tls_or_reality", True)),
             wl_suffixes=tuple(wl_cfg.get("sni_suffixes", [])),
             wl_excludes=tuple(wl_cfg.get("exclude_sni", [])),
+            blocked_sni=tuple(proto_cfg.get("blocked_sni", [])),
             require_reality_for_vless=bool(proto_cfg.get("require_reality_for_vless", False)),
             allowed_vless_transports=set(raw_vless_tr) if raw_vless_tr else None,
         )
