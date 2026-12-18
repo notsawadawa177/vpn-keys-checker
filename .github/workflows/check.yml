@@ -97,7 +97,7 @@ jobs:
 
       - name: Purge jsDelivr CDN cache for updated mirrors
         run: |
-          for f in all.txt universal.txt games.txt youtube.txt ai.txt socials.txt whitelist.txt whitelist_unverified.txt stats.json report.md; do
+          for f in all.txt auto.json universal.txt games.txt youtube.txt ai.txt socials.txt whitelist.txt whitelist_unverified.txt stats.json report.md; do
             curl -fsS "https://purge.jsdelivr.net/gh/${{ github.repository }}@subs/${f}" >/dev/null || true
           done
 

@@ -34,6 +34,16 @@
     </tr>
     <tr>
       <td>
+        <b>Автовыбор (1 кнопка • Happ JSON)</b><br />
+        Единое подключение без списка серверов: сам выбирает лучший <code>Универсал</code> по пингу (<code>leastPing</code>) + РФ-сайты (<code>.ru</code>, банки, Госуслуги) идут напрямую<br /><br />
+        <code>https://raw.githubusercontent.com/notsawadawa177/vpn-keys-checker/subs/auto.json</code>
+      </td>
+      <td align="center">
+        <a href="assets/qr/auto.png"><img src="assets/qr/auto.png" alt="QR auto" width="200" /></a>
+      </td>
+    </tr>
+    <tr>
+      <td>
         <b>Универсал</b><br />
         Серверы, где работают все сервисы сразу (YouTube + AI + соцсети)<br /><br />
         <code>https://raw.githubusercontent.com/notsawadawa177/vpn-keys-checker/subs/universal.txt</code>
@@ -115,6 +125,7 @@
 Если на мобильной сети или при белых списках `raw.githubusercontent.com` не грузится, используйте зеркала через **jsDelivr** (кэш автоматически сбрасывается после каждого обновления):
 
 * **Всё сразу:** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/all.txt`
+* **Автовыбор (1 кнопка, Happ JSON):** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/auto.json`
 * **Универсал:** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/universal.txt`
 * **Для игр:** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/games.txt`
 * **YouTube:** `https://cdn.jsdelivr.net/gh/notsawadawa177/vpn-keys-checker@subs/youtube.txt`

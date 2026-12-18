@@ -86,6 +86,8 @@ export:
   # Максимум нод в профильных категориях
   category_limit: 120
   country_limit: 100
+  # Кол-во отборных серверов в однокнопочном Happ JSON (subs/auto.json)
+  auto_json_limit: 15
   # Минимальная скорость загрузки тела страницы YouTube (КБ/с) для youtube.txt и [YT]
   youtube_min_kbps: 80
 

@@ -13,6 +13,7 @@ from urllib.parse import quote, urlencode
 
 from .models import CheckResult, ProxyNode
 from .parser import _is_blocked_sni
+from .xray_manager import node_to_outbound
 
 logger = logging.getLogger(__name__)
 
@@ -355,6 +356,211 @@ def _diversify_pool(
             sni_cnt[fk] += 1
         out.append(res)
     return out
+
+
+def _is_ip_addr(host: str) -> bool:
+    h = (host or "").strip().strip("[]")
+    try:
+        ipaddress.ip_address(h)
+        return True
+    except ValueError:
+        return False
+
+
+def build_happ_auto_json(
+    nodes: list[CheckResult],
+    brand: str,
+    updated_at: str,
+) -> dict[str, Any]:
+    """Build a 1-button Happ Xray JSON profile (leastPing + observatory + RU-DIRECT)."""
+    outbounds: list[dict[str, Any]] = []
+    outbound_domains: set[str] = set()
+    first_tag = ""
+
+    for idx, res in enumerate(nodes, start=1):
+        tag = f"fg-node-{idx:03d}"
+        try:
+            ob = node_to_outbound(res.node, tag)
+        except Exception:
+            continue
+        outbounds.append(ob)
+        if not first_tag:
+            first_tag = tag
+        if res.node.host and not _is_ip_addr(res.node.host):
+            outbound_domains.add(res.node.host.strip().lower())
+
+    outbounds.extend(
+        [
+            {"tag": "direct", "protocol": "freedom", "settings": {}},
+            {"tag": "block", "protocol": "blackhole", "settings": {}},
+            {"tag": "dns-out", "protocol": "dns"},
+        ]
+    )
+
+    dns_servers: list[Any] = []
+    if outbound_domains:
+        # Resolve VPN server domains via device system DNS so there is zero bootstrap deadlock
+        dns_servers.append(
+            {
+                "address": "localhost",
+                "domains": [f"full:{d}" for d in sorted(outbound_domains)],
+                "skipFallback": True,
+            }
+        )
+    dns_servers.extend(
+        [
+            "https://dns.google/dns-query",
+            "https://cloudflare-dns.com/dns-query",
+            "https://dns.quad9.net/dns-query",
+            "https://dns.adguard-dns.com/dns-query",
+        ]
+    )
+
+    balancer: dict[str, Any] = {
+        "tag": "fg-auto",
+        "selector": ["fg-node-"],
+        "strategy": {"type": "leastPing"},
+    }
+    if first_tag:
+        balancer["fallbackTag"] = first_tag
+
+    server_count = max(0, len(outbounds) - 3)
+    return {
+        "remarks": _format_profile_title(brand, "Автовыбор"),
+        "meta": {
+            "serverDescription": f"Автовыбор ({server_count} нод • RU-Direct) | @minelacs"
+        },
+        "_meta": {
+            "name": f"{brand} — Happ Auto Select (Universal + RU-DIRECT)",
+            "updated_at": updated_at,
+            "nodes": server_count,
+            "strategy": "leastPing",
+            "probe_interval": "3m",
+        },
+        "log": {"loglevel": "warning"},
+        "dns": {
+            "hosts": {
+                "localhost": "127.0.0.1",
+                "dns.google": ["8.8.8.8", "8.8.4.4"],
+                "cloudflare-dns.com": ["1.1.1.1", "1.0.0.1"],
+                "dns.quad9.net": ["9.9.9.9", "149.112.112.112"],
+                "dns.adguard-dns.com": ["94.140.14.14", "94.140.15.15"],
+            },
+            "servers": dns_servers,
+            "queryStrategy": "UseIPv4",
+            "disableCache": False,
+            "serveStale": True,
+            "useSystemHosts": True,
+            "enableParallelQuery": True,
+            "tag": "dns-remote",
+        },
+        "inbounds": [
+            {
+                "tag": "socks-in",
+                "listen": "127.0.0.1",
+                "port": 10808,
+                "protocol": "socks",
+                "settings": {"auth": "noauth", "udp": True},
+                "sniffing": {
+                    "enabled": True,
+                    "destOverride": ["http", "tls", "quic"],
+                    "metadataOnly": False,
+                },
+            },
+            {
+                "tag": "http-in",
+                "listen": "127.0.0.1",
+                "port": 10809,
+                "protocol": "http",
+                "settings": {},
+                "sniffing": {
+                    "enabled": True,
+                    "destOverride": ["http", "tls", "quic"],
+                    "metadataOnly": False,
+                },
+            },
+            {
+                "tag": "dns-in",
+                "listen": "127.0.0.1",
+                "port": 10853,
+                "protocol": "dokodemo-door",
+                "settings": {
+                    "address": "1.1.1.1",
+                    "port": 53,
+                    "network": "tcp,udp",
+                },
+            },
+        ],
+        "outbounds": outbounds,
+        "observatory": {
+            "subjectSelector": ["fg-node-"],
+            "probeURL": "https://www.gstatic.com/generate_204",
+            "probeInterval": "3m",
+            "enableConcurrency": True,
+        },
+        "routing": {
+            "domainStrategy": "IPIfNonMatch",
+            "domainMatcher": "hybrid",
+            "balancers": [balancer],
+            "rules": [
+                {
+                    "type": "field",
+                    "inboundTag": ["dns-remote"],
+                    "balancerTag": "fg-auto",
+                },
+                {
+                    "type": "field",
+                    "inboundTag": ["dns-in"],
+                    "outboundTag": "dns-out",
+                },
+                {
+                    "type": "field",
+                    "domain": [
+                        "full:localhost",
+                        "domain:local",
+                        "domain:lan",
+                        "regexp:^[^.]+$",
+                    ],
+                    "outboundTag": "direct",
+                },
+                {
+                    "type": "field",
+                    "ip": [
+                        "127.0.0.0/8",
+                        "10.0.0.0/8",
+                        "172.16.0.0/12",
+                        "192.168.0.0/16",
+                        "169.254.0.0/16",
+                        "100.64.0.0/10",
+                        "::1/128",
+                        "fc00::/7",
+                        "fe80::/10",
+                    ],
+                    "outboundTag": "direct",
+                },
+                {
+                    "type": "field",
+                    "domain": [
+                        "domain:ru",
+                        "domain:xn--p1ai",
+                        "domain:su",
+                        "geosite:category-ru",
+                    ],
+                    "outboundTag": "direct",
+                },
+                {
+                    "type": "field",
+                    "ip": ["geoip:ru"],
+                    "outboundTag": "direct",
+                },
+                {
+                    "type": "field",
+                    "network": "tcp,udp",
+                    "balancerTag": "fg-auto",
+                },
+            ],
+        },
+    }
 
 
 def _write_subscription(
@@ -888,6 +1094,31 @@ def export_all(
     soc_out = _diversify_pool(socials_pool, cat_limit, max_sub_cat, max_farm_all * 2)
     wl_out = _diversify_pool(whitelist_pool, cat_limit, max_sub_cat, max_farm_all * 2)
 
+    # One-button Happ Auto-Select JSON (Variant 1: strictly Universal first, soft top-up if < limit)
+    auto_limit = int(exp_cfg.get("auto_json_limit", 15))
+    auto_candidates: list[CheckResult] = list(universal_pool)
+    auto_seen = {r.node.fingerprint for r in auto_candidates}
+    if len(auto_candidates) < auto_limit:
+        topup = sorted(
+            [r for r in cat_alive if r.node.fingerprint not in auto_seen and r.youtube_ok],
+            key=lambda r: (
+                -r.passed_services_count,
+                0 if r.ai_ok else 1,
+                0 if r.services.get("discord") else 1,
+                _sort_key_default(r),
+            ),
+        )
+        auto_candidates.extend(topup)
+    auto_out = _diversify_pool(auto_candidates, auto_limit, max_sub_all, max_farm_all)
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    if auto_out:
+        auto_cfg = build_happ_auto_json(auto_out, brand=brand, updated_at=now_str)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "auto.json").write_text(
+            json.dumps(auto_cfg, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
     # Write main subscriptions
     _write_subscription(
         out_dir / "all.txt",
@@ -1052,7 +1283,6 @@ def export_all(
         window_days=7,
     )
 
-    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     stats = {
         "updated_at": now_str,
         "ru_pool_used": ru_pool_used,
@@ -1068,6 +1298,7 @@ def export_all(
         "categories": {
             "all_mix": len(all_lines),
             "all_sections": all_section_counts,
+            "auto_json": len(auto_out),
             "universal": len(uni_out),
             "games": len(games_out),
             "youtube": len(yt_out),
@@ -1115,6 +1346,7 @@ def _write_report_md(path: Path, stats: dict[str, Any]) -> None:
         "| Файл | Описание | Кол-во |",
         "|---|---|---|",
         f"| `output/all.txt` | Всё сразу (микс без дублей) | {stats['categories']['all_mix']} |",
+        f"| `output/auto.json` | Автовыбор 1 кнопкой (Happ JSON • Универсал + RU-Direct) | {stats['categories'].get('auto_json', 0)} |",
         f"| `output/universal.txt` | Универсал (все сервисы сразу) | {stats['categories']['universal']} |",
         f"| `output/games.txt` | Для игр (UDP 0% потерь + Европа + Discord) | {stats['categories']['games']} |",
         f"| `output/youtube.txt` | YouTube (без бот-чека) | {stats['categories']['youtube']} |",
