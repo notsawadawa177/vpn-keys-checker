@@ -106,7 +106,7 @@ async def run_pipeline(args: argparse.Namespace) -> int:
         )
         payload = export_ru_pool(results=results, out_dir=out_dir)
         logging.info(
-            "=== RU STAGE SUMMARY === Collected=%d | Tested=%d | RU_Alive_64KB=%d",
+            "=== RU STAGE SUMMARY === Collected=%d | Tested=%d | RU_Alive=%d",
             len(nodes),
             payload["tested_xray"],
             payload["ru_alive"],

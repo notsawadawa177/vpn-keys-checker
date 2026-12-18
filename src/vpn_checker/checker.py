@@ -106,7 +106,7 @@ async def _verify_sustained_bytes(
         "https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.js",
         *extra_urls,
     )
-    dl_timeout = aiohttp.ClientTimeout(total=5.0, connect=3.5)
+    dl_timeout = aiohttp.ClientTimeout(total=6.5, connect=3.5)
     req_headers = {
         "Accept-Encoding": "identity",
         "Range": f"bytes=0-{min_bytes - 1}",
@@ -137,9 +137,9 @@ async def _verify_sustained_bytes(
 async def _probe_ru_payload(
     port: int,
     timeout_sec: float,
-    min_bytes: int = 262144,
+    min_bytes: int = 131072,
 ) -> tuple[bool, int, str, str, str]:
-    """Russia Stage-1 probe: transfer >= 256KB + verify a fresh 2nd connection survives."""
+    """Russia Stage-1 probe: transfer >= 128KB + verify a fresh 2nd connection survives."""
     try:
         async with _make_proxy_session(port, max(timeout_sec, 7.5)) as session:
             ok_dl, dl_ms = await _verify_sustained_bytes(
@@ -764,7 +764,7 @@ async def check_nodes(
     """Run full multi-stage verification: TCP prefilter -> Xray batches -> service checks."""
     chk_cfg = settings_cfg.get("checker", {})
     ai_blocked = set(settings_cfg.get("ai_blocked_countries", ["RU", "BY", "CN", "HK", "IR"]))
-    ru_payload_bytes = int(chk_cfg.get("ru_payload_bytes", 262144))
+    ru_payload_bytes = int(chk_cfg.get("ru_payload_bytes", 131072))
     base_payload_bytes = int(chk_cfg.get("base_payload_bytes", 131072))
 
     # Cap candidates while keeping whitelist and general pools balanced & protocol-diverse

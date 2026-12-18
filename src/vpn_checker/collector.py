@@ -121,13 +121,15 @@ def load_ru_verified_pool(
     seen: set[str] = set()
     for entry in data.get("nodes", []):
         raw_uri = entry.get("raw_uri", "")
+        is_wl_src = bool(entry.get("is_whitelist_source", False))
         node = parse_uri(
             raw_uri,
             allowed_protocols=allowed_protocols,
             require_tls_or_reality=require_tls_or_reality,
             wl_suffixes=wl_suffixes,
             wl_excludes=wl_excludes,
-            blocked_sni=blocked_sni,  # Enforce toxic SNI filter even on ru-pool (DC TSPU < home ISP TSPU)
+            # Enforce toxic SNI filter on general nodes, but keep curated WL relays intact
+            blocked_sni=() if is_wl_src else blocked_sni,
             require_reality_for_vless=require_reality_for_vless,
             allowed_vless_transports=allowed_vless_transports,
         )
@@ -148,7 +150,7 @@ def load_ru_verified_pool(
         )
         return [], f"РЕЗЕРВ (в ru-pool мало нод: {len(nodes)} < {min_nodes} → прямой сбор)"
 
-    status = f"Активен (возраст {age_hours:.1f}ч, {len(nodes)} нод, 256КБ анти-ТСПУ)"
+    status = f"Активен (возраст {age_hours:.1f}ч, {len(nodes)} нод, 128КБ анти-ТСПУ)"
     logger.info("Loaded %d Russia-verified nodes from %s (age=%.1fh)", len(nodes), ru_pool_path, age_hours)
     return nodes, status
 
@@ -311,7 +313,8 @@ async def collect_nodes(
                 require_tls_or_reality=require_tls,
                 wl_suffixes=wl_suffixes,
                 wl_excludes=wl_excludes,
-                blocked_sni=blocked_sni,
+                # Keep curated whitelist sources intact; filter toxic SNIs from general pool
+                blocked_sni=() if is_wl_src else blocked_sni,
                 require_reality_for_vless=require_reality_vless,
                 allowed_vless_transports=allowed_vless_tr,
             )

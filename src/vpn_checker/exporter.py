@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 from .models import CheckResult, ProxyNode
+from .parser import _is_blocked_sni
 
 logger = logging.getLogger(__name__)
 
@@ -703,12 +704,13 @@ def export_all(
     alive = [r for r in results if r.alive]
     alive.sort(key=_sort_key_default)
 
-    # Filter non-whitelist category pools to allowed_countries when configured
-    cat_alive = (
-        [r for r in alive if r.country in allowed_countries]
-        if (allowed_countries and filter_cats_by_country)
-        else alive
-    )
+    blocked_sni = tuple(settings_cfg.get("protocols", {}).get("blocked_sni") or ())
+    cat_alive = [
+        r
+        for r in alive
+        if (not allowed_countries or not filter_cats_by_country or r.country in allowed_countries)
+        and not _is_blocked_sni(r.node.sni, blocked_sni)
+    ]
 
     # 1. Build category pools
     universal_pool = sorted(
@@ -791,17 +793,43 @@ def export_all(
     for cc in by_country:
         by_country[cc].sort(key=_sort_key_default)
 
-    # 2. Build all.txt (Variant B: deduplicated quotas with /24 subnet & farm-SNI diversity)
+    # 2. Build all.txt (Variant B: fair 2-pass deduplicated quotas so no category is starved)
     used_fps: set[str] = set()
     all_sub_cnt: Counter[str] = Counter()
     all_sni_cnt: Counter[str] = Counter()
-    all_lines: list[str] = []
-    all_section_counts: dict[str, int] = {}
 
-    def _take(pool: list[CheckResult], limit: int, prefix: str) -> None:
+    # Inside all.txt, reserve [AI] for servers that actually work with Gemini (or dual-AI),
+    # rather than letting ChatGPT-only nodes drain all slots ahead of [YT] and [Games].
+    ai_all_pool = [r for r in ai_pool if r.ai_ok or r.services.get("gemini")]
+    if not ai_all_pool:
+        ai_all_pool = ai_pool
+
+    q_uni = int(quotas.get("universal", 15))
+    q_games = int(quotas.get("games", 12))
+    q_yt = int(quotas.get("youtube", 12))
+    q_ai = int(quotas.get("ai", 12))
+    q_soc = int(quotas.get("socials", 10))
+    q_wl = int(quotas.get("whitelist", 15))
+
+    category_specs: list[tuple[str, list[CheckResult], int, int]] = [
+        ("Универсал", universal_pool, q_uni, min(q_uni, 6)),
+        ("Игры", games_pool, q_games, min(q_games, 5)),
+        ("YT", youtube_pool, q_yt, min(q_yt, 5)),
+        ("AI", ai_all_pool, q_ai, min(q_ai, 4)),
+        ("Social", socials_pool, q_soc, min(q_soc, 3)),
+        ("WL", whitelist_pool, q_wl, min(q_wl, 5)),
+    ]
+
+    section_lines: dict[str, list[str]] = {prefix: [] for prefix, _, _, _ in category_specs}
+    country_quotas: dict[str, int] = quotas.get("countries", {"DE": 10, "NL": 10, "PL": 10})
+    for cc in country_quotas:
+        section_lines.setdefault(cc.upper(), [])
+
+    def _take_into(pool: list[CheckResult], add_limit: int, prefix: str) -> None:
         taken = 0
+        bucket = section_lines.setdefault(prefix, [])
         for res in pool:
-            if taken >= limit:
+            if taken >= add_limit:
                 break
             if res.node.fingerprint in used_fps:
                 continue
@@ -817,21 +845,40 @@ def export_all(
             if fk:
                 all_sni_cnt[fk] += 1
             label = format_node_label(res, prefix=prefix)
-            all_lines.append(attach_label_to_uri(res.node, label))
+            bucket.append(attach_label_to_uri(res.node, label))
             taken += 1
-        all_section_counts[prefix] = taken
 
-    _take(universal_pool, int(quotas.get("universal", 15)), "Универсал")
-    _take(ai_pool, int(quotas.get("ai", 12)), "AI")
-    _take(games_pool, int(quotas.get("games", 12)), "Игры")
-    _take(youtube_pool, int(quotas.get("youtube", 12)), "YT")
-    _take(socials_pool, int(quotas.get("socials", 10)), "Social")
-    _take(whitelist_pool, int(quotas.get("whitelist", 15)), "WL")
+    # Pass 1: guaranteed base share per category (allocate WL base before Social/YT drain it,
+    # while keeping final display order in `ordered_prefixes` below).
+    pass1_order = [
+        ("Универсал", universal_pool, min(q_uni, 6)),
+        ("WL", whitelist_pool, min(q_wl, 5)),
+        ("Игры", games_pool, min(q_games, 5)),
+        ("YT", youtube_pool, min(q_yt, 5)),
+        ("AI", ai_all_pool, min(q_ai, 4)),
+        ("Social", socials_pool, min(q_soc, 3)),
+    ]
+    for prefix, pool, base_cap in pass1_order:
+        _take_into(pool, base_cap, prefix)
 
-    country_quotas: dict[str, int] = quotas.get("countries", {"DE": 10, "NL": 10, "PL": 10})
+    # Pass 2: top up remaining unused capacity up to full quotas
+    for prefix, pool, full_cap, _ in category_specs:
+        remaining = max(0, full_cap - len(section_lines[prefix]))
+        if remaining > 0:
+            _take_into(pool, remaining, prefix)
+
+    # Pass 3: fill key country quotas
     for cc, q_lim in country_quotas.items():
         cc_u = cc.upper()
-        _take(by_country.get(cc_u, []), int(q_lim), cc_u)
+        _take_into(by_country.get(cc_u, []), int(q_lim), cc_u)
+
+    ordered_prefixes = [p for p, _, _, _ in category_specs] + [cc.upper() for cc in country_quotas]
+    all_lines: list[str] = []
+    all_section_counts: dict[str, int] = {}
+    for prefix in ordered_prefixes:
+        lines = section_lines.get(prefix, [])
+        all_lines.extend(lines)
+        all_section_counts[prefix] = len(lines)
 
     # Diversify category files so one /24 farm can't dominate a subscription
     uni_out = _diversify_pool(universal_pool, cat_limit, max_sub_cat, max_farm_all * 2)
@@ -1010,7 +1057,7 @@ def export_all(
         "updated_at": now_str,
         "ru_pool_used": ru_pool_used,
         "ru_pool_status": ru_pool_status or (
-            "Активен (проверено из РФ + 256КБ анти-ТСПУ)"
+            "Активен (проверено из РФ + 128КБ анти-ТСПУ)"
             if ru_pool_used
             else "Прямой сбор из РФ-источников"
         ),
@@ -1049,7 +1096,7 @@ def export_all(
 
 def _write_report_md(path: Path, stats: dict[str, Any]) -> None:
     ru_mode_str = stats.get("ru_pool_status") or (
-        "Активен (проверено из РФ + 256КБ анти-ТСПУ)"
+        "Активен (проверено из РФ + 128КБ анти-ТСПУ)"
         if stats.get("ru_pool_used")
         else "Нет (прямой сбор из РФ-источников)"
     )
