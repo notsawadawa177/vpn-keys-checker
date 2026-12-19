@@ -1,0 +1,11 @@
+#profile-title: base64:RnJlZUdhdGUg4oCiINCj0L3QuNCy0LXRgNGB0LDQuw==
+#profile-update-interval: 1
+#subscription-userinfo: upload=0; download=0; total=0; expire=0
+#announce: base64:VlBOINC40Lcg0LTQvtGB0YLRg9C/0L3Ri9GFINC40YHRgtC+0YfQvdC40LrQvtCyISB8IEBtaW5lbGFjcyAtINCe0L0g0YLQsNC60L7QuSDQvtC00LjQvSE=
+#support-url: https://t.me/minelacs
+#profile-web-page-url: https://t.me/minelacs
+vless://d96d4e3a-a2ff-4f63-979e-632b79d16fcb@157.22.192.234:443?encryption=none&security=reality&type=tcp&sni=www.lamoda.ru&fp=firefox&pbk=0QKHNeUlTml7kO4c7nGYQTs8za2_lG1S4m3aRcR0yWg&sid=14b06766e0c1d3b2&flow=xtls-rprx-vision#%F0%9F%87%B1%F0%9F%87%B9%20LT%20%E2%80%A2%20Reality%20%E2%80%A2%20ALL
+vless://a3d18bab-1760-4002-8d81-41cb3b9fa77a@199.195.254.136:27393?encryption=none&security=reality&type=tcp&sni=www.apple.com&fp=chrome&pbk=QNCSQOamj8nmYHLUNfsQ9ZhwexU5eGUW3TiNGzCxl3w&sid=a827c5c49e9bcf48#%F0%9F%87%BA%F0%9F%87%B8%20US%20%E2%80%A2%20Reality%20%E2%80%A2%20ALL
+vless://b26ede7c-b82f-4ad1-8635-e09f75b42323@16.216.65.71:8314?encryption=none&security=reality&type=tcp&sni=www.bing.com&fp=chrome&pbk=mPzSxJ8V-0t3VFYpoqyeyEr_gFlodSVuREJfhsB5lAA&sid=ee0263689c974c50&flow=xtls-rprx-vision#%F0%9F%87%BA%F0%9F%87%B8%20US%20%E2%80%A2%20Reality%20%E2%80%A2%20ALL
+vless://45e66283-51ea-4184-8104-bef27b73b989@82.24.145.119:443?encryption=none&security=reality&type=tcp&sni=8cc3e3t.us14.garnetvale.icu&fp=firefox&pbk=7rABrs8l4TeQlyUefECf3FZ4nj4qoTIM8lsgKQ6UpjI&sid=0fce982486ad9e62&flow=xtls-rprx-vision#%F0%9F%87%BA%F0%9F%87%B8%20US%20%E2%80%A2%20Reality%20%E2%80%A2%20ALL
+vless://45e66283-51ea-4184-8104-bef27b73b989@82.24.145.119:443?encryption=none&security=reality&type=grpc&sni=a67a39g.us14.garnetvale.icu&fp=firefox&pbk=S7fbBSpzx7IBASkiG15eWBL1yMFD-P40jFsD-VRduxs&sid=28b99a1914c6d218&serviceName=27275890f08a&mode=gun#%F0%9F%87%BA%F0%9F%87%B8%20US%20%E2%80%A2%20gRPC-Reality%20%E2%80%A2%20ALL

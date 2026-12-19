@@ -1,0 +1,7 @@
+#profile-title: base64:RnJlZUdhdGUg4oCiIPCfh7jwn4eqINCo0LLQtdGG0LjRjw==
+#profile-update-interval: 1
+#subscription-userinfo: upload=0; download=0; total=0; expire=0
+#announce: base64:VlBOINC40Lcg0LTQvtGB0YLRg9C/0L3Ri9GFINC40YHRgtC+0YfQvdC40LrQvtCyISB8IEBtaW5lbGFjcyAtINCe0L0g0YLQsNC60L7QuSDQvtC00LjQvSE=
+#support-url: https://t.me/minelacs
+#profile-web-page-url: https://t.me/minelacs
+hysteria2://aa1277571258a76e3274aa6bb30e38aa@48.102.166.185:443?security=tls&obfs=salamander&obfs-password=da46afcd70aee39439c6bfdafa387235&insecure=0#%F0%9F%87%B8%F0%9F%87%AA%20SE%20%E2%80%A2%20Hy2%20%E2%80%A2%20YT%20GPT%20IG%20DC%20TW

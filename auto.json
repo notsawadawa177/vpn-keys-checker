@@ -1,0 +1,560 @@
+{
+  "remarks": "FreeGate • Автовыбор",
+  "meta": {
+    "serverDescription": "Автовыбор (11 нод • RU-Direct) | @minelacs"
+  },
+  "_meta": {
+    "name": "FreeGate — Happ Auto Select (Universal + RU-DIRECT)",
+    "updated_at": "2026-12-19 18:48:57 UTC",
+    "nodes": 11,
+    "strategy": "leastPing",
+    "probe_interval": "3m"
+  },
+  "log": {
+    "loglevel": "warning"
+  },
+  "dns": {
+    "hosts": {
+      "localhost": "127.0.0.1",
+      "dns.google": [
+        "8.8.8.8",
+        "8.8.4.4"
+      ],
+      "cloudflare-dns.com": [
+        "1.1.1.1",
+        "1.0.0.1"
+      ],
+      "dns.quad9.net": [
+        "9.9.9.9",
+        "149.112.112.112"
+      ],
+      "dns.adguard-dns.com": [
+        "94.140.14.14",
+        "94.140.15.15"
+      ]
+    },
+    "servers": [
+      {
+        "address": "localhost",
+        "domains": [
+          "full:cdn.cloudapp.info"
+        ],
+        "skipFallback": true
+      },
+      {
+        "address": "77.88.8.8",
+        "domains": [
+          "domain:ru",
+          "domain:xn--p1ai",
+          "domain:su",
+          "geosite:category-ru"
+        ],
+        "skipFallback": true,
+        "queryStrategy": "UseIPv4",
+        "timeoutMs": 3000
+      },
+      "https://dns.google/dns-query",
+      "https://cloudflare-dns.com/dns-query",
+      "https://dns.quad9.net/dns-query",
+      "https://dns.adguard-dns.com/dns-query"
+    ],
+    "queryStrategy": "UseIPv4",
+    "disableCache": false,
+    "serveStale": true,
+    "useSystemHosts": true,
+    "enableParallelQuery": true,
+    "tag": "dns-remote"
+  },
+  "inbounds": [
+    {
+      "tag": "socks-in",
+      "listen": "127.0.0.1",
+      "port": 10808,
+      "protocol": "socks",
+      "settings": {
+        "auth": "noauth",
+        "udp": true
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "metadataOnly": false
+      }
+    },
+    {
+      "tag": "http-in",
+      "listen": "127.0.0.1",
+      "port": 10809,
+      "protocol": "http",
+      "settings": {},
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "metadataOnly": false
+      }
+    },
+    {
+      "tag": "dns-in",
+      "listen": "127.0.0.1",
+      "port": 10853,
+      "protocol": "dokodemo-door",
+      "settings": {
+        "address": "1.1.1.1",
+        "port": 53,
+        "network": "tcp,udp"
+      }
+    }
+  ],
+  "outbounds": [
+    {
+      "tag": "fg-node-001",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "157.22.192.234",
+            "port": 443,
+            "users": [
+              {
+                "id": "d96d4e3a-a2ff-4f63-979e-632b79d16fcb",
+                "encryption": "none",
+                "flow": "xtls-rprx-vision"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "www.lamoda.ru",
+          "fingerprint": "firefox",
+          "publicKey": "0QKHNeUlTml7kO4c7nGYQTs8za2_lG1S4m3aRcR0yWg",
+          "shortId": "14b06766e0c1d3b2",
+          "spiderX": "/"
+        }
+      }
+    },
+    {
+      "tag": "fg-node-002",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "199.195.254.136",
+            "port": 27393,
+            "users": [
+              {
+                "id": "a3d18bab-1760-4002-8d81-41cb3b9fa77a",
+                "encryption": "none"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "www.apple.com",
+          "fingerprint": "chrome",
+          "publicKey": "QNCSQOamj8nmYHLUNfsQ9ZhwexU5eGUW3TiNGzCxl3w",
+          "shortId": "a827c5c49e9bcf48",
+          "spiderX": "/"
+        }
+      }
+    },
+    {
+      "tag": "fg-node-003",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "16.216.65.71",
+            "port": 8314,
+            "users": [
+              {
+                "id": "b26ede7c-b82f-4ad1-8635-e09f75b42323",
+                "encryption": "none",
+                "flow": "xtls-rprx-vision"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "www.bing.com",
+          "fingerprint": "chrome",
+          "publicKey": "mPzSxJ8V-0t3VFYpoqyeyEr_gFlodSVuREJfhsB5lAA",
+          "shortId": "ee0263689c974c50",
+          "spiderX": "/"
+        }
+      }
+    },
+    {
+      "tag": "fg-node-004",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "82.24.145.119",
+            "port": 443,
+            "users": [
+              {
+                "id": "45e66283-51ea-4184-8104-bef27b73b989",
+                "encryption": "none",
+                "flow": "xtls-rprx-vision"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "8cc3e3t.us14.garnetvale.icu",
+          "fingerprint": "firefox",
+          "publicKey": "7rABrs8l4TeQlyUefECf3FZ4nj4qoTIM8lsgKQ6UpjI",
+          "shortId": "0fce982486ad9e62",
+          "spiderX": "/"
+        }
+      }
+    },
+    {
+      "tag": "fg-node-005",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "94.141.162.76",
+            "port": 4443,
+            "users": [
+              {
+                "id": "8182a5f5-f32c-47de-ac38-010e8681d7cb",
+                "encryption": "none",
+                "flow": "xtls-rprx-vision"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "api-maps.yandex.ru",
+          "fingerprint": "firefox",
+          "publicKey": "uoFkJ8hQdQaFr2H2xyDhVwnQQrm5kEwcliY8J_IPiEE",
+          "shortId": "3f645109a2aeec5c",
+          "spiderX": "/"
+        }
+      }
+    },
+    {
+      "tag": "fg-node-006",
+      "protocol": "hysteria",
+      "settings": {
+        "version": 2,
+        "address": "cdn.cloudapp.info",
+        "port": 443
+      },
+      "streamSettings": {
+        "network": "hysteria",
+        "security": "tls",
+        "tlsSettings": {
+          "serverName": "cdn.cloudapp.info",
+          "alpn": [
+            "h3"
+          ],
+          "allowInsecure": false
+        },
+        "hysteriaSettings": {
+          "version": 2,
+          "auth": "8f8fff16-da19-4ad6-afe9-3d762806b15d"
+        }
+      }
+    },
+    {
+      "tag": "fg-node-007",
+      "protocol": "hysteria",
+      "settings": {
+        "version": 2,
+        "address": "48.102.166.185",
+        "port": 443
+      },
+      "streamSettings": {
+        "network": "hysteria",
+        "security": "tls",
+        "tlsSettings": {
+          "serverName": "48.102.166.185",
+          "alpn": [
+            "h3"
+          ],
+          "allowInsecure": false
+        },
+        "hysteriaSettings": {
+          "version": 2,
+          "auth": "aa1277571258a76e3274aa6bb30e38aa"
+        },
+        "finalmask": {
+          "udp": [
+            {
+              "type": "salamander",
+              "settings": {
+                "password": "da46afcd70aee39439c6bfdafa387235"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "tag": "fg-node-008",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "13.141.36.10",
+            "port": 443,
+            "users": [
+              {
+                "id": "cda0862a-0f87-4be9-8ed8-1d0c9e382839",
+                "encryption": "none"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "grpc",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "15b171g.nl7.h1clayd.click",
+          "fingerprint": "chrome",
+          "publicKey": "zbz--PMjcIC4Ggr3j-ibDf0fzXRTj0lM_HzjPJyMkVE",
+          "shortId": "50a749f0eccb628c",
+          "spiderX": "/"
+        },
+        "grpcSettings": {
+          "serviceName": "5b79e8a94241"
+        }
+      }
+    },
+    {
+      "tag": "fg-node-009",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "185.156.72.173",
+            "port": 32631,
+            "users": [
+              {
+                "id": "2b565599-2c23-4e91-9038-89e8d0b5a06f",
+                "encryption": "mlkem768x25519plus.native.0rtt.zdVkYPbFGhWBw9DUHn15qeVEyWS285XRAHQBTkMyzEE",
+                "flow": "xtls-rprx-vision"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "play.google.com",
+          "fingerprint": "chrome",
+          "publicKey": "HqaQdD7buKSTfjnVRkurgqFEeP-C8q7HlXk5iMpanyY",
+          "shortId": "77da2204487a7e19",
+          "spiderX": "/"
+        }
+      }
+    },
+    {
+      "tag": "fg-node-010",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "38.76.150.25",
+            "port": 443,
+            "users": [
+              {
+                "id": "8d87ed9f-5bca-4414-ad98-34ed9ffc7c21",
+                "encryption": "none",
+                "flow": "xtls-rprx-vision"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "gateway.icloud.com",
+          "fingerprint": "chrome",
+          "publicKey": "R8irQvIV58UTtGbhyoIzctvFl9-Q6jW32FjVWffk2CA",
+          "shortId": "b55cf7eaff554a3d",
+          "spiderX": "/"
+        }
+      }
+    },
+    {
+      "tag": "fg-node-011",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "82.148.230.250",
+            "port": 443,
+            "users": [
+              {
+                "id": "bc912911-ebd1-4df7-85aa-8173ff03637c",
+                "encryption": "none",
+                "flow": "xtls-rprx-vision"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "www.apple.com",
+          "fingerprint": "chrome",
+          "publicKey": "sgtRcZvxxrP1uoF_5nYyz4C_hTwemsil4MRR0CUljwg",
+          "shortId": "34d522eb873ccc55",
+          "spiderX": "/"
+        }
+      }
+    },
+    {
+      "tag": "direct",
+      "protocol": "freedom",
+      "settings": {}
+    },
+    {
+      "tag": "block",
+      "protocol": "blackhole",
+      "settings": {}
+    },
+    {
+      "tag": "dns-out",
+      "protocol": "dns"
+    }
+  ],
+  "observatory": {
+    "subjectSelector": [
+      "fg-node-"
+    ],
+    "probeURL": "https://www.gstatic.com/generate_204",
+    "probeInterval": "3m",
+    "enableConcurrency": true
+  },
+  "routing": {
+    "domainStrategy": "IPIfNonMatch",
+    "domainMatcher": "hybrid",
+    "balancers": [
+      {
+        "tag": "fg-auto",
+        "selector": [
+          "fg-node-"
+        ],
+        "strategy": {
+          "type": "leastPing"
+        },
+        "fallbackTag": "fg-node-001"
+      }
+    ],
+    "rules": [
+      {
+        "type": "field",
+        "inboundTag": [
+          "dns-remote"
+        ],
+        "ip": [
+          "77.88.8.8",
+          "77.88.8.1"
+        ],
+        "port": "53",
+        "outboundTag": "direct"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "dns-remote"
+        ],
+        "balancerTag": "fg-auto"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "dns-in"
+        ],
+        "outboundTag": "dns-out"
+      },
+      {
+        "type": "field",
+        "domain": [
+          "full:localhost",
+          "domain:local",
+          "domain:lan",
+          "regexp:^[^.]+$"
+        ],
+        "outboundTag": "direct"
+      },
+      {
+        "type": "field",
+        "ip": [
+          "127.0.0.0/8",
+          "10.0.0.0/8",
+          "172.16.0.0/12",
+          "192.168.0.0/16",
+          "169.254.0.0/16",
+          "100.64.0.0/10",
+          "::1/128",
+          "fc00::/7",
+          "fe80::/10"
+        ],
+        "outboundTag": "direct"
+      },
+      {
+        "type": "field",
+        "domain": [
+          "domain:ru",
+          "domain:xn--p1ai",
+          "domain:su",
+          "geosite:category-ru"
+        ],
+        "outboundTag": "direct"
+      },
+      {
+        "type": "field",
+        "ip": [
+          "geoip:ru"
+        ],
+        "outboundTag": "direct"
+      },
+      {
+        "type": "field",
+        "network": "tcp,udp",
+        "balancerTag": "fg-auto"
+      }
+    ]
+  }
+}
