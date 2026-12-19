@@ -9,20 +9,10 @@ general:
     priority: 1
     url: https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS.txt
 
-  - name: igareck_vless_mobile
-    type: github_raw
-    priority: 1
-    url: https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS_mobile.txt
-
   - name: aviamasters_verified
     type: github_raw
     priority: 1
     url: https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/verified_configs.txt
-
-  - name: wlunlocker_vpn2
-    type: github_raw
-    priority: 1
-    url: https://raw.githubusercontent.com/wlunlocker/vpn-configs/main/blacklist_vpn2.txt
 
   - name: subzio_hysteria2
     type: github_raw
@@ -34,41 +24,51 @@ general:
     priority: 1
     url: https://raw.githubusercontent.com/Subzio/subzio/main/XHTTP.txt
 
-  # --- Priority 2: Прямые свежие первоисточники (Reality + Hysteria2) ---
   - name: nikita29a_mirror1
     type: github_raw
-    priority: 2
+    priority: 1
     url: https://raw.githubusercontent.com/nikita29a/FreeProxyList/main/mirror/1.txt
+
+  - name: daily_free_vpn
+    type: github_raw
+    priority: 1
+    url: https://raw.githubusercontent.com/cbusifabcap/daily_free_vpn/main/Z.txt
+
+  - name: wuqb2i4f_toolkit
+    type: github_raw
+    priority: 1
+    url: https://raw.githubusercontent.com/wuqb2i4f/xray-config-toolkit/main/output/base64/mix-uri
+
+  - name: argh94_proxies
+    type: github_raw
+    priority: 1
+    url: https://raw.githubusercontent.com/Argh94/Proxy-List/main/All_Config.txt
+
+  - name: shatakvpn_vless
+    type: github_raw
+    priority: 1
+    url: https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/vless.txt
+
+  # --- Priority 2: Дополнительные и менее стабильные источники ---
+  - name: igareck_vless_mobile
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS_mobile.txt
+
+  - name: wlunlocker_vpn2
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/wlunlocker/vpn-configs/main/blacklist_vpn2.txt
 
   - name: acymz_autovpn
     type: github_raw
     priority: 2
     url: https://raw.githubusercontent.com/acymz/AutoVPN/main/data/V2.txt
 
-  - name: daily_free_vpn
-    type: github_raw
-    priority: 2
-    url: https://raw.githubusercontent.com/cbusifabcap/daily_free_vpn/main/Z.txt
-
-  - name: wuqb2i4f_toolkit
-    type: github_raw
-    priority: 2
-    url: https://raw.githubusercontent.com/wuqb2i4f/xray-config-toolkit/main/output/base64/mix-uri
-
-  - name: shatakvpn_vless
-    type: github_raw
-    priority: 2
-    url: https://raw.githubusercontent.com/ShatakVPN/ConfigForge-V2Ray/main/configs/vless.txt
-
   - name: free18_v2ray
     type: github_raw
     priority: 2
     url: https://raw.githubusercontent.com/free18/v2ray/main/v.txt
-
-  - name: argh94_proxies
-    type: github_raw
-    priority: 2
-    url: https://raw.githubusercontent.com/Argh94/Proxy-List/main/All_Config.txt
 
 whitelist:
   # --- Priority 1: Прямые первоисточники «Белых списков» РФ ---
@@ -77,25 +77,10 @@ whitelist:
     priority: 1
     url: https://raw.githubusercontent.com/whoahaow/rjsxrd/main/githubmirror/bypass/bypass-all.txt
 
-  - name: etoneya_wl
-    type: github_raw
-    priority: 1
-    url: https://etoneya.su/whitelist
-
-  - name: gpucloud_wlr
-    type: github_raw
-    priority: 1
-    url: https://s3c3.001.gpucloud.ru/wlr/wl.txt
-
   - name: zieng2_wl
     type: github_raw
     priority: 1
     url: https://raw.githubusercontent.com/zieng2/wl/main/vless_universal.txt
-
-  - name: zieng2_lite
-    type: github_raw
-    priority: 1
-    url: https://raw.githubusercontent.com/zieng2/wl/main/vless_lite.txt
 
   - name: igareck_white_cidr_all
     type: github_raw
@@ -111,3 +96,19 @@ whitelist:
     type: github_raw
     priority: 1
     url: https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/ru_configs.txt
+
+  # --- Priority 2: Дополнительные WL-источники (низкий средний выход / частичное пересечение) ---
+  - name: zieng2_lite
+    type: github_raw
+    priority: 2
+    url: https://raw.githubusercontent.com/zieng2/wl/main/vless_lite.txt
+
+  - name: etoneya_wl
+    type: github_raw
+    priority: 2
+    url: https://etoneya.su/whitelist
+
+  - name: gpucloud_wlr
+    type: github_raw
+    priority: 2
+    url: https://s3c3.001.gpucloud.ru/wlr/wl.txt
