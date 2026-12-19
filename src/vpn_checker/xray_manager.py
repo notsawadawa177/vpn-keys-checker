@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
+import os
 import platform
+import re
 import shutil
 import stat
 import tempfile
@@ -15,6 +18,37 @@ from typing import Any
 from .models import ProxyNode
 
 logger = logging.getLogger(__name__)
+
+MAX_XRAY_BINARY_BYTES = 120 * 1024 * 1024  # 120 MB zip-bomb guard
+
+
+def _parse_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    return str(value or "").strip().lower() in ("1", "true", "yes")
+
+
+def _verify_sha256_from_dgst(zip_path: Path, dgst_url: str) -> None:
+    """Verify downloaded archive against official Xray-core .dgst SHA2-256 digest."""
+    req = urllib.request.Request(dgst_url, headers={"User-Agent": "vpn-checker/0.1"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        dgst_text = resp.read(65536).decode("utf-8", errors="ignore")
+    m = re.search(r"SHA2-256\s*=\s*([0-9a-fA-F]{64})", dgst_text)
+    if not m:
+        raise RuntimeError(f"Could not parse SHA2-256 checksum from {dgst_url}")
+    expected = m.group(1).lower()
+    h = hashlib.sha256()
+    with open(zip_path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    actual = h.hexdigest().lower()
+    if actual != expected:
+        raise RuntimeError(
+            f"Xray-core SHA-256 mismatch for {zip_path.name}: expected {expected}, got {actual}"
+        )
+    logger.info("Verified Xray-core SHA-256: %s", actual[:16] + "...")
 
 
 def _xray_download_url() -> tuple[str, str]:
@@ -54,28 +88,50 @@ def ensure_xray_binary(bin_dir: Path) -> Path:
 
     bin_dir.mkdir(parents=True, exist_ok=True)
     url, exe = _xray_download_url()
+    dgst_url = f"{url}.dgst"
     zip_path = bin_dir / "xray_download.zip"
+    tmp_bin = bin_dir / f".{exe}.tmp"
     logger.info("Downloading latest Xray-core from %s ...", url)
 
     req = urllib.request.Request(url, headers={"User-Agent": "vpn-checker/0.1"})
-    with urllib.request.urlopen(req, timeout=60) as resp, open(zip_path, "wb") as f:
-        shutil.copyfileobj(resp, f)
-
     try:
+        with urllib.request.urlopen(req, timeout=60) as resp, open(zip_path, "wb") as f:
+            shutil.copyfileobj(resp, f)
+
+        # Verify archive integrity against official Xray release .dgst checksum
+        _verify_sha256_from_dgst(zip_path, dgst_url)
+
+        extracted = False
         with zipfile.ZipFile(zip_path, "r") as zf:
-            for member in zf.namelist():
-                if Path(member).name.lower() == exe.lower():
-                    with zf.open(member) as src, open(local_bin, "wb") as dst:
-                        shutil.copyfileobj(src, dst)
+            for member in zf.infolist():
+                if Path(member.filename).name.lower() == exe.lower():
+                    if member.file_size > MAX_XRAY_BINARY_BYTES:
+                        raise RuntimeError(
+                            f"Refusing oversized Xray binary entry: {member.file_size} bytes"
+                        )
+                    written = 0
+                    with zf.open(member) as src, open(tmp_bin, "wb") as dst:
+                        while True:
+                            chunk = src.read(65536)
+                            if not chunk:
+                                break
+                            written += len(chunk)
+                            if written > MAX_XRAY_BINARY_BYTES:
+                                raise RuntimeError("Xray binary exceeded max allowed extract size")
+                            dst.write(chunk)
+                    extracted = True
                     break
+        if not extracted or not tmp_bin.exists():
+            raise RuntimeError(f"Failed to extract {exe} from {url}")
+
+        if platform.system().lower() != "windows":
+            tmp_bin.chmod(tmp_bin.stat().st_mode | stat.S_IEXEC)
+        os.replace(tmp_bin, local_bin)
+    except Exception:
+        tmp_bin.unlink(missing_ok=True)
+        raise
     finally:
         zip_path.unlink(missing_ok=True)
-
-    if not local_bin.exists():
-        raise RuntimeError(f"Failed to extract {exe} from {url}")
-
-    if platform.system().lower() != "windows":
-        local_bin.chmod(local_bin.stat().st_mode | stat.S_IEXEC)
 
     logger.info("Xray-core installed to %s", local_bin)
     return local_bin
@@ -87,7 +143,7 @@ def _build_stream_settings(node: ProxyNode) -> dict[str, Any]:
         tls_settings: dict[str, Any] = {
             "serverName": p.get("sni") or node.host,
             "alpn": ["h3"],
-            "allowInsecure": bool(p.get("allowInsecure", False)),
+            "allowInsecure": _parse_bool(p.get("allowInsecure", False)),
         }
         stream: dict[str, Any] = {
             "network": "hysteria",
@@ -136,7 +192,7 @@ def _build_stream_settings(node: ProxyNode) -> dict[str, Any]:
         tls_cfg: dict[str, Any] = {
             "serverName": p.get("sni") or p.get("host") or node.host,
             "fingerprint": p.get("fp") or "chrome",
-            "allowInsecure": bool(p.get("allowInsecure", False)),
+            "allowInsecure": _parse_bool(p.get("allowInsecure", False)),
         }
         alpn_raw = str(p.get("alpn", "")).strip()
         if alpn_raw:
@@ -314,7 +370,18 @@ async def _test_config_valid(xray_bin: Path, cfg: dict[str, Any], tmp_dir: Path)
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE,
     )
-    _, _ = await proc.communicate()
+    try:
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=25.0)
+    except asyncio.TimeoutError:
+        try:
+            proc.kill()
+            await proc.wait()
+        except Exception:
+            pass
+        logger.warning("xray run -test timed out after 25s")
+        return False
+    if proc.returncode != 0 and stderr:
+        logger.debug("xray run -test error: %s", stderr.decode("utf-8", "ignore")[:300])
     return proc.returncode == 0
 
 
@@ -373,43 +440,58 @@ class XrayBatchRunner:
 
     async def __aenter__(self) -> list[tuple[ProxyNode, int]]:
         self._tmp_dir = tempfile.TemporaryDirectory(prefix="xray_batch_")
-        tmp_path = Path(self._tmp_dir.name)
-        cfg, mapping = await filter_valid_xray_nodes(
-            self.xray_bin, self.nodes, self.base_port, tmp_path
-        )
-        self.mapping = mapping
-        if not mapping:
-            return []
-
-        cfg_path = tmp_path / "config.json"
-        cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
-
-        self._proc = await asyncio.create_subprocess_exec(
-            str(self.xray_bin),
-            "run",
-            "-c",
-            str(cfg_path),
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
-        )
-
-        # Wait until the first and last SOCKS ports are listening
-        first_port = mapping[0][1]
-        last_port = mapping[-1][1]
-        deadline = asyncio.get_running_loop().time() + max(self.startup_wait, 3.0)
-        while asyncio.get_running_loop().time() < deadline:
-            if self._proc.returncode is not None:
-                err = ""
-                if self._proc.stderr:
-                    err = (await self._proc.stderr.read()).decode("utf-8", "ignore")
-                logger.error("Xray batch exited early (code %s): %s", self._proc.returncode, err[:400])
-                self.mapping = []
+        try:
+            tmp_path = Path(self._tmp_dir.name)
+            cfg, mapping = await filter_valid_xray_nodes(
+                self.xray_bin, self.nodes, self.base_port, tmp_path
+            )
+            self.mapping = mapping
+            if not mapping:
                 return []
-            if await self._port_open(first_port) and await self._port_open(last_port):
-                break
-            await asyncio.sleep(0.1)
 
-        return self.mapping
+            cfg_path = tmp_path / "config.json"
+            cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+
+            self._proc = await asyncio.create_subprocess_exec(
+                str(self.xray_bin),
+                "run",
+                "-c",
+                str(cfg_path),
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE,
+            )
+
+            # Wait until first and last SOCKS ports are listening
+            first_port = mapping[0][1]
+            last_port = mapping[-1][1]
+            deadline = asyncio.get_running_loop().time() + max(self.startup_wait, 3.0)
+            ready = False
+            while asyncio.get_running_loop().time() < deadline:
+                if self._proc.returncode is not None:
+                    err = ""
+                    if self._proc.stderr:
+                        err = (await self._proc.stderr.read()).decode("utf-8", "ignore")
+                    logger.error(
+                        "Xray batch exited early (code %s): %s", self._proc.returncode, err[:400]
+                    )
+                    self.mapping = []
+                    return []
+                if await self._port_open(first_port) and await self._port_open(last_port):
+                    ready = True
+                    break
+                await asyncio.sleep(0.1)
+
+            if not ready:
+                logger.warning(
+                    "Xray batch startup timed out waiting for ports %d..%d; proceeding",
+                    first_port,
+                    last_port,
+                )
+
+            return self.mapping
+        except Exception:
+            await self.__aexit__(None, None, None)
+            raise
 
     @staticmethod
     async def _port_open(port: int) -> bool:
@@ -436,4 +518,8 @@ class XrayBatchRunner:
                 except Exception:
                     pass
         if self._tmp_dir:
-            self._tmp_dir.cleanup()
+            try:
+                self._tmp_dir.cleanup()
+            except OSError as exc:
+                logger.debug("Temp dir cleanup ignored: %s", exc)
+            self._tmp_dir = None

@@ -1,6 +1,6 @@
 # Stage 1 (РФ-чек на Yandex SourceCraft — 1000 бесплатных минут/мес)
 # Запускается каждые 4 часа (~3-4 мин за прогон = ~740 мин/мес, с запасом под лимит 1000 мин),
-# проверяет серверы из РФ через Xray-core + 64 КБ тест против 16 КБ-блокировки ТСПУ
+# проверяет серверы из РФ через Xray-core + 128 КБ тест против 16 КБ-блокировки ТСПУ
 # и пушит живые в GitHub-ветку `ru-pool`.
 #
 # Настройка в SourceCraft:
@@ -26,8 +26,8 @@ workflows:
               GH_REPO: notsawadawa177/vpn-keys-checker
             script:
               - apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl && rm -rf /var/lib/apt/lists/*
-              - pip install --no-cache-dir -r requirements.txt
-              - python run.py --stage ru
+              - env -u GH_TOKEN pip install --no-cache-dir -r requirements.txt
+              - env -u GH_TOKEN timeout 1200 python run.py --stage ru
               - |
                 if [ ! -s output/ru_verified.txt ]; then
                   echo "No RU-verified nodes found; skipping push to avoid wiping previous pool"
@@ -41,8 +41,9 @@ workflows:
                 git config user.email "ru-checker@users.noreply.github.com"
                 git add -A
                 git commit -m "RU verified pool: $(date -u +'%Y-%m-%d %H:%M UTC')"
-                git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git"
-                git push --force origin ru-pool
+                AUTH_HEADER=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+                git remote add origin "https://github.com/${GH_REPO}.git"
+                git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" push --force origin ru-pool
               - |
                 # Мгновенно запускаем Stage-2 на GitHub Actions (чтобы не зависеть от задержек cron GitHub)
                 curl -fsS -X POST \

@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from urllib.parse import urlsplit
+
 import aiohttp
 
 from .models import ProxyNode
@@ -15,13 +17,21 @@ from .parser import extract_uris, parse_uri
 
 logger = logging.getLogger(__name__)
 
+MAX_SOURCE_BYTES = 16 * 1024 * 1024  # 16 MB guard against oversized source responses
+
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/131.0.0.0 Safari/537.36"
 )
 
-TG_BEFORE_RE = re.compile(r'href="/s/[^"]+\?before=(\d+)"')
+
+def _redact_url(url: str) -> str:
+    try:
+        p = urlsplit(url)
+        return f"{p.scheme}://{p.netloc}{p.path}"
+    except Exception:
+        return "<invalid-url>"
 
 
 async def _fetch_text(
@@ -29,18 +39,29 @@ async def _fetch_text(
     url: str,
     timeout_sec: float = 15.0,
 ) -> str:
+    if not url:
+        logger.warning("Skipping empty source URL")
+        return ""
+    safe_url = _redact_url(url)
     try:
         async with session.get(
             url,
             timeout=aiohttp.ClientTimeout(total=timeout_sec),
             headers={"User-Agent": USER_AGENT},
+            max_redirects=5,
         ) as resp:
             if resp.status != 200:
-                logger.warning("HTTP %s fetching %s", resp.status, url)
+                logger.warning("HTTP %s fetching %s", resp.status, safe_url)
                 return ""
-            return await resp.text(errors="ignore")
+            chunks = bytearray()
+            async for chunk in resp.content.iter_chunked(65536):
+                chunks.extend(chunk)
+                if len(chunks) > MAX_SOURCE_BYTES:
+                    logger.warning("Source %s exceeded %d bytes; truncating", safe_url, MAX_SOURCE_BYTES)
+                    break
+            return chunks.decode("utf-8", errors="ignore")
     except Exception as exc:
-        logger.warning("Failed fetching %s: %s", url, exc)
+        logger.warning("Failed fetching %s: %s", safe_url, exc)
         return ""
 
 
@@ -54,7 +75,11 @@ async def _fetch_telegram_channel(
 ) -> list[str]:
     uris: list[str] = []
     before_id: str | None = None
+    visited_before: set[str] = set()
     channel_clean = channel.lstrip("@").strip()
+    if not channel_clean:
+        return uris
+    before_re = re.compile(rf'href="/s/{re.escape(channel_clean)}\?before=(\d+)"')
 
     for page_idx in range(max(1, pages)):
         url = f"https://t.me/s/{channel_clean}"
@@ -63,8 +88,9 @@ async def _fetch_telegram_channel(
 
         async with sem:
             html_text = await _fetch_text(session, url, timeout_sec=timeout_sec)
-            if delay_sec > 0:
-                await asyncio.sleep(delay_sec)
+
+        if delay_sec > 0 and page_idx + 1 < pages:
+            await asyncio.sleep(delay_sec)
 
         if not html_text:
             break
@@ -73,9 +99,10 @@ async def _fetch_telegram_channel(
         uris.extend(page_uris)
 
         if page_idx + 1 < pages:
-            m = TG_BEFORE_RE.search(html_text)
-            if m:
+            m = before_re.search(html_text)
+            if m and m.group(1) not in visited_before:
                 before_id = m.group(1)
+                visited_before.add(before_id)
             else:
                 break
 
@@ -106,8 +133,18 @@ def load_ru_verified_pool(
         logger.warning("Failed reading RU pool %s: %s", ru_pool_path, exc)
         return [], f"РЕЗЕРВ (ошибка чтения ru-pool: {type(exc).__name__} → прямой сбор)"
 
-    updated_at = float(data.get("updated_at", 0))
-    age_hours = max(0.0, (time.time() - updated_at) / 3600.0)
+    if not isinstance(data, dict):
+        return [], "РЕЗЕРВ (некорректный формат ru-pool → прямой сбор)"
+
+    try:
+        updated_at = float(data.get("updated_at") or 0)
+    except (ValueError, TypeError):
+        return [], "РЕЗЕРВ (некорректная метка времени ru-pool → прямой сбор)"
+    delta_hours = (time.time() - updated_at) / 3600.0
+    if delta_hours < -1.0:
+        logger.warning("RU verified pool %s has future timestamp (%.1fh)", ru_pool_path, delta_hours)
+        return [], f"РЕЗЕРВ (некорректная будущая дата в ru-pool → прямой сбор)"
+    age_hours = max(0.0, delta_hours)
     if age_hours > ttl_hours:
         logger.warning(
             "RU verified pool %s is stale (%.1fh old > TTL %.1fh), switching to fallback",
@@ -117,29 +154,51 @@ def load_ru_verified_pool(
         )
         return [], f"РЕЗЕРВ (ru-pool устарел: {age_hours:.1f}ч > {ttl_hours:.0f}ч → прямой сбор)"
 
+    raw_nodes = data.get("nodes")
+    if not isinstance(raw_nodes, list):
+        return [], "РЕЗЕРВ (ru-pool без списка nodes → прямой сбор)"
+
     nodes: list[ProxyNode] = []
     seen: set[str] = set()
-    for entry in data.get("nodes", []):
-        raw_uri = entry.get("raw_uri", "")
+    for entry in raw_nodes:
+        if not isinstance(entry, dict):
+            continue
+        raw_uri = entry.get("raw_uri")
+        if not isinstance(raw_uri, str) or not raw_uri:
+            continue
         is_wl_src = bool(entry.get("is_whitelist_source", False))
-        node = parse_uri(
-            raw_uri,
-            allowed_protocols=allowed_protocols,
-            require_tls_or_reality=require_tls_or_reality,
-            wl_suffixes=wl_suffixes,
-            wl_excludes=wl_excludes,
-            # Enforce toxic SNI filter on general nodes, but keep curated WL relays intact
-            blocked_sni=() if is_wl_src else blocked_sni,
-            require_reality_for_vless=require_reality_for_vless,
-            allowed_vless_transports=allowed_vless_transports,
-        )
+        try:
+            node = parse_uri(
+                raw_uri,
+                allowed_protocols=allowed_protocols,
+                require_tls_or_reality=require_tls_or_reality,
+                wl_suffixes=wl_suffixes,
+                wl_excludes=wl_excludes,
+                # Enforce toxic SNI filter on general nodes, but keep curated WL relays intact
+                blocked_sni=() if is_wl_src else blocked_sni,
+                require_reality_for_vless=require_reality_for_vless,
+                allowed_vless_transports=allowed_vless_transports,
+            )
+        except Exception as exc:
+            logger.debug("Skipping malformed ru-pool entry: %s", exc)
+            continue
         if not node or node.fingerprint in seen:
             continue
         seen.add(node.fingerprint)
-        node.is_whitelist_source = bool(entry.get("is_whitelist_source", False))
-        node.source_priority = int(entry.get("source_priority", 1))
-        node.ru_latency_ms = int(entry.get("ru_latency_ms", 99999))
-        node.sources.update(entry.get("sources", ["ru_pool"]))
+        node.is_whitelist_source = is_wl_src
+        try:
+            node.source_priority = int(entry.get("source_priority", 1) or 1)
+        except (ValueError, TypeError):
+            node.source_priority = 1
+        try:
+            node.ru_latency_ms = int(entry.get("ru_latency_ms", 99999) or 99999)
+        except (ValueError, TypeError):
+            node.ru_latency_ms = 99999
+        srcs = entry.get("sources")
+        if isinstance(srcs, list):
+            node.sources.update(str(s) for s in srcs if s)
+        else:
+            node.sources.add("ru_pool")
         nodes.append(node)
 
     if len(nodes) < min_nodes:
@@ -163,14 +222,21 @@ def load_streak_map(cache_path: Path, ttl_hours: float = 48.0) -> dict[str, int]
         data = json.loads(cache_path.read_text(encoding="utf-8"))
     except Exception:
         return {}
+    if not isinstance(data, dict) or not isinstance(data.get("nodes"), list):
+        return {}
     cutoff = time.time() - ttl_hours * 3600
     streaks: dict[str, int] = {}
-    for entry in data.get("nodes", []):
-        if float(entry.get("last_seen_alive", 0)) < cutoff:
+    for entry in data["nodes"]:
+        if not isinstance(entry, dict):
             continue
-        fp = str(entry.get("fingerprint", "")).strip()
-        if fp:
-            streaks[fp] = int(entry.get("streak", 1))
+        try:
+            if float(entry.get("last_seen_alive") or 0) < cutoff:
+                continue
+            fp = str(entry.get("fingerprint") or "").strip()
+            if fp:
+                streaks[fp] = int(entry.get("streak", 1) or 1)
+        except (ValueError, TypeError):
+            continue
     return streaks
 
 
@@ -199,29 +265,52 @@ def load_cached_nodes(
     cutoff = now - ttl_hours * 3600
     nodes: dict[str, ProxyNode] = {}
 
-    for entry in data.get("nodes", []):
-        ts = float(entry.get("last_seen_alive", 0))
+    raw_nodes = data.get("nodes") if isinstance(data, dict) else None
+    if not isinstance(raw_nodes, list):
+        return {}
+    for entry in raw_nodes:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            ts = float(entry.get("last_seen_alive") or 0)
+        except (ValueError, TypeError):
+            continue
         if ts < cutoff:
             continue
-        raw_uri = entry.get("raw_uri", "")
-        node = parse_uri(
-            raw_uri,
-            allowed_protocols=allowed_protocols,
-            require_tls_or_reality=require_tls_or_reality,
-            wl_suffixes=wl_suffixes,
-            wl_excludes=wl_excludes,
-            blocked_sni=blocked_sni,
-            require_reality_for_vless=require_reality_for_vless,
-            allowed_vless_transports=allowed_vless_transports,
-        )
+        raw_uri = entry.get("raw_uri")
+        if not isinstance(raw_uri, str) or not raw_uri:
+            continue
+        is_wl_src = bool(entry.get("is_whitelist_source", False))
+        try:
+            node = parse_uri(
+                raw_uri,
+                allowed_protocols=allowed_protocols,
+                require_tls_or_reality=require_tls_or_reality,
+                wl_suffixes=wl_suffixes,
+                wl_excludes=wl_excludes,
+                # Match collect_nodes: keep curated WL relays intact while blocking toxic SNIs on general
+                blocked_sni=() if is_wl_src else blocked_sni,
+                require_reality_for_vless=require_reality_for_vless,
+                allowed_vless_transports=allowed_vless_transports,
+            )
+        except Exception:
+            continue
         if not node:
             continue
         node.from_cache = True
         node.last_seen_alive = ts
-        node.alive_streak = int(entry.get("streak", 1))
-        node.is_whitelist_source = bool(entry.get("is_whitelist_source", False))
-        node.source_priority = int(entry.get("source_priority", 2))
-        node.sources.update(entry.get("sources", ["cache"]))
+        try:
+            node.alive_streak = int(entry.get("streak", 1) or 1)
+            node.source_priority = int(entry.get("source_priority", 2) or 2)
+        except (ValueError, TypeError):
+            node.alive_streak = 1
+            node.source_priority = 2
+        node.is_whitelist_source = is_wl_src
+        srcs = entry.get("sources")
+        if isinstance(srcs, list):
+            node.sources.update(str(s) for s in srcs if s)
+        else:
+            node.sources.add("cache")
         nodes[node.fingerprint] = node
 
     logger.info("Loaded %d fresh cached nodes (TTL=%sh)", len(nodes), ttl_hours)
@@ -272,7 +361,7 @@ async def collect_nodes(
     for item in sources_cfg.get("whitelist", []) or []:
         all_entries.append(("whitelist", item))
 
-    connector = aiohttp.TCPConnector(limit=25, ssl=False)
+    connector = aiohttp.TCPConnector(limit=25, ssl=True)
     async with aiohttp.ClientSession(connector=connector) as session:
 
         async def _process_source(bucket: str, src: dict[str, Any]) -> tuple[str, str, int, list[str]]:
@@ -280,16 +369,17 @@ async def collect_nodes(
             stype = str(src.get("type", "github_raw"))
             priority = int(src.get("priority", 1 if bucket == "whitelist" else 2))
             if stype == "github_raw":
-                url = str(src.get("url", ""))
+                url = str(src.get("url", "")).strip()
                 text = await _fetch_text(session, url, timeout_sec=18.0)
                 return bucket, name, priority, extract_uris(text)
             if stype == "telegram":
-                channel = str(src.get("channel", ""))
+                channel = str(src.get("channel", "")).strip()
                 pages = int(src.get("pages", 1))
                 uris = await _fetch_telegram_channel(
                     session, channel, pages, tg_sem, tg_delay, tg_timeout
                 )
                 return bucket, name, priority, uris
+            logger.warning("Unknown source type %r for %s", stype, name)
             return bucket, name, priority, []
 
         results = await asyncio.gather(
@@ -307,17 +397,21 @@ async def collect_nodes(
         accepted = 0
         for uri in uris:
             is_wl_src = bucket == "whitelist"
-            node = parse_uri(
-                uri,
-                allowed_protocols=allowed_protocols,
-                require_tls_or_reality=require_tls,
-                wl_suffixes=wl_suffixes,
-                wl_excludes=wl_excludes,
-                # Keep curated whitelist sources intact; filter toxic SNIs from general pool
-                blocked_sni=() if is_wl_src else blocked_sni,
-                require_reality_for_vless=require_reality_vless,
-                allowed_vless_transports=allowed_vless_tr,
-            )
+            try:
+                node = parse_uri(
+                    uri,
+                    allowed_protocols=allowed_protocols,
+                    require_tls_or_reality=require_tls,
+                    wl_suffixes=wl_suffixes,
+                    wl_excludes=wl_excludes,
+                    # Keep curated whitelist sources intact; filter toxic SNIs from general pool
+                    blocked_sni=() if is_wl_src else blocked_sni,
+                    require_reality_for_vless=require_reality_vless,
+                    allowed_vless_transports=allowed_vless_tr,
+                )
+            except Exception as exc:
+                logger.debug("Skipping malformed URI from %s: %s", name, exc)
+                continue
             if not node:
                 continue
             accepted += 1
@@ -337,11 +431,12 @@ async def collect_nodes(
         logger.info("Source %-28s [%s/p%d]: %d raw -> %d valid", name, bucket, priority, len(uris), accepted)
 
     nodes = list(nodes_by_fp.values())
-    # Prioritize: RU-verified priority=1 -> cached alive -> whitelist -> better DPI resistance -> multi-source
+    # Prioritize: RU-verified priority=1 -> cached alive -> higher streak -> whitelist -> better DPI -> multi-source
     nodes.sort(
         key=lambda n: (
             n.source_priority,
             0 if n.from_cache else 1,
+            -min(n.alive_streak, 10),
             0 if n.is_whitelist else 1,
             n.dpi_rank,
             -min(len(n.sources), 4),

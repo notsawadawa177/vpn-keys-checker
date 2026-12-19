@@ -40,6 +40,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
+          persist-credentials: false
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -65,17 +66,32 @@ jobs:
           fi
 
       - name: Run Stage-2 VPN service & country checker
+        env:
+          INPUT_MAX_GENERAL: ${{ github.event.inputs.max_general }}
+          INPUT_MAX_WHITELIST: ${{ github.event.inputs.max_whitelist }}
         run: |
           ARGS="--stage github"
-          if [ -n "${{ github.event.inputs.max_general }}" ]; then
-            ARGS="$ARGS --max-general ${{ github.event.inputs.max_general }}"
+          if [[ "$INPUT_MAX_GENERAL" =~ ^[0-9]+$ ]] && [ "$INPUT_MAX_GENERAL" -gt 0 ]; then
+            ARGS="$ARGS --max-general $INPUT_MAX_GENERAL"
           fi
-          if [ -n "${{ github.event.inputs.max_whitelist }}" ]; then
-            ARGS="$ARGS --max-whitelist ${{ github.event.inputs.max_whitelist }}"
+          if [[ "$INPUT_MAX_WHITELIST" =~ ^[0-9]+$ ]] && [ "$INPUT_MAX_WHITELIST" -gt 0 ]; then
+            ARGS="$ARGS --max-whitelist $INPUT_MAX_WHITELIST"
           fi
           python run.py $ARGS
 
+      - name: Guard against empty subscription publish
+        run: |
+          test -s output/all.txt || { echo "::error::output/all.txt is missing or empty — aborting publish"; exit 1; }
+          LIVE_COUNT=$(grep -cE '^(vless|hysteria2|hy2|trojan|vmess)://' output/all.txt || true)
+          echo "Live nodes in output/all.txt: $LIVE_COUNT"
+          if [ "$LIVE_COUNT" -lt 1 ]; then
+            echo "::error::0 live nodes generated in output/all.txt — keeping previous subs branch intact"
+            exit 1
+          fi
+
       - name: Publish subscriptions to single-commit orphan branch `subs`
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TMP_PUB=$(mktemp -d)
           cp -r output/* "$TMP_PUB/"
@@ -92,14 +108,22 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git commit -m "Update subscriptions: $(date -u +'%Y-%m-%d %H:%M UTC')"
-          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
-          git push --force origin subs
+          AUTH_HEADER=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" push --force origin subs
 
       - name: Purge jsDelivr CDN cache for updated mirrors
         run: |
           for f in all.txt auto.json universal.txt games.txt youtube.txt ai.txt socials.txt whitelist.txt whitelist_unverified.txt stats.json report.md; do
-            curl -fsS "https://purge.jsdelivr.net/gh/${{ github.repository }}@subs/${f}" >/dev/null || true
+            curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@subs/${f}" >/dev/null || true
           done
+          if [ -d output/countries ]; then
+            for cf in output/countries/*.txt; do
+              [ -f "$cf" ] || continue
+              cname=$(basename "$cf")
+              curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@subs/countries/${cname}" >/dev/null || true
+            done
+          fi
 
       - name: Keepalive main branch (prevent 60-day cron auto-disable)
         run: |

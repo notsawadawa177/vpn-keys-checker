@@ -15,7 +15,15 @@ from .xray_manager import ensure_xray_binary
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        raise SystemExit(f"Failed to load YAML config {path}: {exc}") from exc
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise SystemExit(f"YAML config {path} must have a mapping at root")
+    return data
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -34,7 +42,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         choices=("full", "ru", "github"),
         default="full",
         help=(
-            "Execution stage: 'ru' = Russia Stage-1 64KB anti-TSPU precheck; "
+            "Execution stage: 'ru' = Russia Stage-1 128KB anti-TSPU precheck; "
             "'github' = Stage-2 service/country checks (uses cache/ru_verified.json if fresh); "
             "'full' = standalone single-stage run"
         ),
@@ -82,11 +90,11 @@ async def run_pipeline(args: argparse.Namespace) -> int:
     sources_cfg = _load_yaml(config_dir / "sources.yaml")
     settings_cfg = _load_yaml(config_dir / "settings.yaml")
 
-    if args.max_general is not None:
+    if args.max_general is not None and args.max_general > 0:
         settings_cfg.setdefault("checker", {})["max_candidates_general"] = args.max_general
-    if args.max_whitelist is not None:
+    if args.max_whitelist is not None and args.max_whitelist > 0:
         settings_cfg.setdefault("checker", {})["max_candidates_whitelist"] = args.max_whitelist
-    if args.batch_size is not None:
+    if args.batch_size is not None and args.batch_size > 0:
         settings_cfg.setdefault("checker", {})["xray_batch_size"] = args.batch_size
 
     xray_bin = ensure_xray_binary(bin_dir)
@@ -228,6 +236,8 @@ async def run_pipeline(args: argparse.Namespace) -> int:
     )
     top_countries = list(stats["countries_all"].items())[:15]
     logging.info("Top countries: %s", ", ".join(f"{k}:{v}" for k, v in top_countries))
+    # Allow aiohttp SSL transports to close cleanly before the event loop exits
+    await asyncio.sleep(0.25)
     return 0
 
 

@@ -45,6 +45,8 @@ COUNTRY_NAMES_RU = {
     "RO": "Румыния",
     "BG": "Болгария",
     "UA": "Украина",
+    "KR": "Южная Корея",
+    "HR": "Хорватия",
 }
 
 
@@ -297,6 +299,17 @@ def _sni_trust_tier(sni: str) -> int:
     return 1
 
 
+MULTI_LABEL_TLDS = {
+    "co.uk", "org.uk", "ac.uk", "gov.uk",
+    "com.au", "net.au", "org.au",
+    "co.jp", "ne.jp", "or.jp",
+    "com.br", "net.br", "org.br",
+    "com.tr", "net.tr", "org.tr",
+    "net.ru", "org.ru", "pp.ru", "msk.ru", "spb.ru",
+    "co.il", "co.kr", "com.hk", "com.sg", "com.cn",
+}
+
+
 def _base_domain(name: str) -> str:
     h = (name or "").strip().lower().strip("[]").rstrip(".")
     if not h or "." not in h:
@@ -306,6 +319,8 @@ def _base_domain(name: str) -> str:
         return ""
     except ValueError:
         parts = h.split(".")
+        if len(parts) >= 3 and ".".join(parts[-2:]) in MULTI_LABEL_TLDS:
+            return ".".join(parts[-3:])
         return ".".join(parts[-2:]) if len(parts) >= 2 else h
 
 
@@ -381,7 +396,8 @@ def build_happ_auto_json(
         tag = f"fg-node-{idx:03d}"
         try:
             ob = node_to_outbound(res.node, tag)
-        except Exception:
+        except Exception as exc:
+            logger.debug("Skipping outbound in auto.json: %s", exc)
             continue
         outbounds.append(ob)
         if not first_tag:
@@ -409,6 +425,19 @@ def build_happ_auto_json(
         )
     dns_servers.extend(
         [
+            {
+                # Resolve Russian domains via Yandex DNS directly for correct RU GeoDNS/CDN
+                "address": "77.88.8.8",
+                "domains": [
+                    "domain:ru",
+                    "domain:xn--p1ai",
+                    "domain:su",
+                    "geosite:category-ru",
+                ],
+                "skipFallback": True,
+                "queryStrategy": "UseIPv4",
+                "timeoutMs": 3000,
+            },
             "https://dns.google/dns-query",
             "https://cloudflare-dns.com/dns-query",
             "https://dns.quad9.net/dns-query",
@@ -503,6 +532,14 @@ def build_happ_auto_json(
             "domainMatcher": "hybrid",
             "balancers": [balancer],
             "rules": [
+                {
+                    # Keep Russian DNS lookups (Yandex DNS) direct for accurate RU GeoDNS/CDN
+                    "type": "field",
+                    "inboundTag": ["dns-remote"],
+                    "ip": ["77.88.8.8", "77.88.8.1"],
+                    "port": "53",
+                    "outboundTag": "direct",
+                },
                 {
                     "type": "field",
                     "inboundTag": ["dns-remote"],
@@ -677,23 +714,27 @@ def save_alive_cache(
     cutoff = now - ttl_hours * 3600
     merged: dict[str, dict[str, Any]] = {}
 
+    prev_streak_map: dict[str, int] = {}
     if cache_path.exists():
         try:
             old = json.loads(cache_path.read_text(encoding="utf-8"))
-            for item in old.get("nodes", []):
-                if float(item.get("last_seen_alive", 0)) >= cutoff:
-                    fp = item.get("fingerprint")
-                    if fp:
-                        merged[fp] = item
-        except Exception:
-            pass
+            if isinstance(old, dict) and isinstance(old.get("nodes"), list):
+                for item in old["nodes"]:
+                    if not isinstance(item, dict):
+                        continue
+                    if float(item.get("last_seen_alive") or 0) >= cutoff:
+                        fp = item.get("fingerprint")
+                        if fp:
+                            merged[fp] = item
+        except Exception as exc:
+            logger.debug("Could not read alive cache %s: %s", cache_path, exc)
 
     for res in alive_results:
         n = res.node
         prev = merged.get(n.fingerprint, {})
-        prev_streak = max(int(prev.get("streak", 0)), n.alive_streak)
+        prev_streak = max(int(prev.get("streak", 0) or 0), n.alive_streak)
         new_streak = min(prev_streak + 1, 999)
-        n.alive_streak = new_streak
+        prev_streak_map[n.fingerprint] = new_streak
         merged[n.fingerprint] = {
             "fingerprint": n.fingerprint,
             "raw_uri": n.raw_uri,
@@ -1017,16 +1058,16 @@ def export_all(
     q_soc = int(quotas.get("socials", 10))
     q_wl = int(quotas.get("whitelist", 15))
 
-    category_specs: list[tuple[str, list[CheckResult], int, int]] = [
-        ("Универсал", universal_pool, q_uni, min(q_uni, 6)),
-        ("Игры", games_pool, q_games, min(q_games, 5)),
-        ("YT", youtube_pool, q_yt, min(q_yt, 5)),
-        ("AI", ai_all_pool, q_ai, min(q_ai, 4)),
-        ("Social", socials_pool, q_soc, min(q_soc, 3)),
-        ("WL", whitelist_pool, q_wl, min(q_wl, 5)),
+    category_specs: list[tuple[str, list[CheckResult], int]] = [
+        ("Универсал", universal_pool, q_uni),
+        ("Игры", games_pool, q_games),
+        ("YT", youtube_pool, q_yt),
+        ("AI", ai_all_pool, q_ai),
+        ("Social", socials_pool, q_soc),
+        ("WL", whitelist_pool, q_wl),
     ]
 
-    section_lines: dict[str, list[str]] = {prefix: [] for prefix, _, _, _ in category_specs}
+    section_lines: dict[str, list[str]] = {prefix: [] for prefix, _, _ in category_specs}
     country_quotas: dict[str, int] = quotas.get("countries", {"DE": 10, "NL": 10, "PL": 10})
     for cc in country_quotas:
         section_lines.setdefault(cc.upper(), [])
@@ -1068,7 +1109,7 @@ def export_all(
         _take_into(pool, base_cap, prefix)
 
     # Pass 2: top up remaining unused capacity up to full quotas
-    for prefix, pool, full_cap, _ in category_specs:
+    for prefix, pool, full_cap in category_specs:
         remaining = max(0, full_cap - len(section_lines[prefix]))
         if remaining > 0:
             _take_into(pool, remaining, prefix)
@@ -1078,7 +1119,7 @@ def export_all(
         cc_u = cc.upper()
         _take_into(by_country.get(cc_u, []), int(q_lim), cc_u)
 
-    ordered_prefixes = [p for p, _, _, _ in category_specs] + [cc.upper() for cc in country_quotas]
+    ordered_prefixes = [p for p, _, _ in category_specs] + [cc.upper() for cc in country_quotas]
     all_lines: list[str] = []
     all_section_counts: dict[str, int] = {}
     for prefix in ordered_prefixes:
@@ -1111,13 +1152,18 @@ def export_all(
         auto_candidates.extend(topup)
     auto_out = _diversify_pool(auto_candidates, auto_limit, max_sub_all, max_farm_all)
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    auto_json_count = 0
+    auto_path = out_dir / "auto.json"
     if auto_out:
         auto_cfg = build_happ_auto_json(auto_out, brand=brand, updated_at=now_str)
+        auto_json_count = int((auto_cfg.get("_meta") or {}).get("nodes", 0))
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "auto.json").write_text(
+        auto_path.write_text(
             json.dumps(auto_cfg, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
+    else:
+        auto_path.unlink(missing_ok=True)
 
     # Write main subscriptions
     _write_subscription(
@@ -1223,6 +1269,9 @@ def export_all(
         )
         exported_countries[cc] = len(selected)
 
+    # Compute pre-save stability metric before updating alive_cache.json
+    stable_3plus = sum(1 for r in alive if r.node.alive_streak >= 3)
+
     # Persist alive cache
     ttl_hours = float(settings_cfg.get("checker", {}).get("cache_ttl_hours", 48))
     save_alive_cache(cache_path, alive, ttl_hours)
@@ -1294,11 +1343,11 @@ def export_all(
         "collected_unique": len(all_collected_nodes),
         "tested_xray": len(results),
         "alive_total": len(alive),
-        "stable_nodes_3plus": sum(1 for r in alive if r.node.alive_streak >= 3),
+        "stable_nodes_3plus": stable_3plus,
         "categories": {
             "all_mix": len(all_lines),
             "all_sections": all_section_counts,
-            "auto_json": len(auto_out),
+            "auto_json": auto_json_count,
             "universal": len(uni_out),
             "games": len(games_out),
             "youtube": len(yt_out),

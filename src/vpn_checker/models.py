@@ -54,6 +54,14 @@ class ProxyNode:
             return 2
         return 5
 
+    def __repr__(self) -> str:
+        # Redact credentials (raw_uri, uuid, password, auth) from logs and tracebacks
+        return (
+            f"ProxyNode(fp={self.fingerprint!r}, proto={self.protocol!r}, "
+            f"host={self.host!r}, port={self.port}, sec={self.security!r}, "
+            f"tr={self.transport!r}, sni={self.sni!r})"
+        )
+
     @property
     def transport_label(self) -> str:
         if self.protocol == "hysteria2":
@@ -64,16 +72,18 @@ class ProxyNode:
             if self.transport == "grpc":
                 return "gRPC-Reality"
             return "Reality"
-        if self.transport == "xhttp":
-            return "XHTTP"
         if self.protocol == "trojan":
             return "Trojan"
         if self.protocol == "vmess":
             return "VMess"
+        if self.transport == "xhttp":
+            return "XHTTP"
         if self.transport == "ws":
             return "WS-TLS"
         if self.transport == "grpc":
             return "gRPC-TLS"
+        if self.transport == "httpupgrade":
+            return "HTTPUpgrade-TLS"
         return self.protocol.upper()
 
     @property
@@ -87,14 +97,16 @@ class ProxyNode:
             return 2
         if self.protocol == "hysteria2":
             return 3
-        if self.protocol == "vless" and self.transport == "xhttp":
+        if self.protocol == "trojan" and self.security == "reality":
             return 4
-        if self.protocol == "trojan" and self.security in ("reality", "tls"):
+        if self.protocol == "vless" and self.security == "tls" and self.transport == "xhttp":
             return 5
-        if self.protocol == "vless" and self.security == "tls":
+        if self.protocol == "trojan" and self.security == "tls":
             return 6
-        if self.protocol == "vmess" and self.security == "tls":
+        if self.protocol == "vless" and self.security == "tls":
             return 7
+        if self.protocol == "vmess" and self.security == "tls":
+            return 8
         return 10
 
 

@@ -6,6 +6,12 @@ bin/
 output/
 cache/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.env
+*.pem
+*.key
 *.log
 tmp/
 .DS_Store

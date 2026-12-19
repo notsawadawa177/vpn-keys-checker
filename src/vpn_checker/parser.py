@@ -11,14 +11,16 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from .models import ProxyNode
 
-# Match share links across raw text, HTML, or subscription blobs
+# Match share links across raw text, HTML, or subscription blobs (excluding zero-width chars)
 URI_PATTERN = re.compile(
-    r"(?:vless|vmess|trojan|hysteria2|hy2)://[^\s\"'<>`\\]+",
+    r"(?:vless|vmess|trojan|hysteria2|hy2)://[^\s\u200b\u200c\u200d\ufeff\"'<>`\\]+",
     re.IGNORECASE,
 )
 
 # Common trailing punctuation when URIs appear inside prose/markdown/HTML
-TRAILING_JUNK = ".,;)]}>\"'`"
+# Note: keep '}' so JSON-valued query params like extra={...} stay intact
+TRAILING_JUNK = ".,;)]>\"'`"
+PSEUDO_TLDS = (".lan", ".local", ".internal", ".localhost", ".home.arpa")
 
 
 def _safe_b64decode(data: str) -> bytes | None:
@@ -62,7 +64,7 @@ def extract_uris(text: str) -> list[str]:
         return []
     found: list[str] = []
     for match in URI_PATTERN.findall(decoded):
-        uri = html.unescape(match).strip().rstrip(TRAILING_JUNK)
+        uri = match.strip().rstrip(TRAILING_JUNK)
         if uri:
             found.append(uri)
     return found
@@ -71,11 +73,27 @@ def extract_uris(text: str) -> list[str]:
 def _is_valid_public_host(host: str) -> bool:
     if not host or len(host) > 253:
         return False
-    h = host.strip().lower().strip("[]")
+    h = host.strip().lower().strip("[]").rstrip(".")
     if h in ("localhost", "0.0.0.0", "127.0.0.1", "::1", "example.com", "your.server.com"):
+        return False
+    if h.endswith(PSEUDO_TLDS):
         return False
     if " " in h or "/" in h or "@" in h:
         return False
+    # Reject alternate numeric/octal/hex IPv4 representations (e.g. 0177.0.0.1, 0x7f000001)
+    if re.match(r"^(?:0[0-7]+|\d+|0x[0-9a-f]+)(?:\.(?:0[0-7]+|\d+|0x[0-9a-f]+)){0,3}$", h):
+        try:
+            ip = ipaddress.ip_address(h)
+        except ValueError:
+            return False
+        return not (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        )
     try:
         ip = ipaddress.ip_address(h)
         if (
@@ -120,9 +138,14 @@ def _matches_whitelist_sni(
     return False
 
 
-def _make_fingerprint(parts: list[Any]) -> str:
-    joined = "|".join(str(p).strip().lower() for p in parts)
-    return hashlib.sha1(joined.encode("utf-8")).hexdigest()[:16]
+def _make_fingerprint(parts: list[Any], case_sensitive_idx: set[int] | None = None) -> str:
+    cs = case_sensitive_idx or set()
+    norm = [
+        str(p).strip() if idx in cs else str(p).strip().lower()
+        for idx, p in enumerate(parts)
+    ]
+    joined = "|".join(norm)
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:24]
 
 
 def _strip_fragment(uri: str) -> str:
@@ -234,7 +257,7 @@ def parse_uri(
             clean_uri, wl_suffixes, wl_excludes
         )
 
-    if node and _is_blocked_sni(node.sni, blocked_sni):
+    if node and _is_blocked_sni(unquote(node.sni), blocked_sni):
         return None
     return node
 
@@ -278,11 +301,16 @@ def _parse_vless(
         transport = "tcp"
     elif transport == "gun":
         transport = "grpc"
-    valid_transports = allowed_transports or {"tcp", "ws", "grpc", "xhttp", "httpupgrade"}
+    if allowed_transports is not None:
+        valid_transports = allowed_transports
+    elif security == "reality":
+        valid_transports = {"tcp", "xhttp", "grpc"}
+    else:
+        valid_transports = {"tcp", "ws", "grpc", "xhttp", "httpupgrade"}
     if transport not in valid_transports:
         return None
 
-    sni = _get_q(qs, "sni") or _get_q(qs, "peer") or _get_q(qs, "host")
+    sni = unquote(_get_q(qs, "sni") or _get_q(qs, "peer") or _get_q(qs, "host")).strip()
     pbk = _get_q(qs, "pbk")
     if security == "reality":
         if not pbk:
@@ -323,9 +351,14 @@ def _parse_vless(
             security,
             sni,
             pbk,
+            params["sid"],
+            params["flow"] if transport == "tcp" else "",
             params["path"] if transport != "tcp" else "",
             params["serviceName"] if transport == "grpc" else "",
-        ]
+            params["host"] if transport != "tcp" else "",
+            params["extra"],
+        ],
+        case_sensitive_idx={7, 8, 10, 11, 13},
     )
     wl_heur = _matches_whitelist_sni(sni or params["host"], host, wl_suffixes, wl_excludes)
     return ProxyNode(
@@ -369,12 +402,15 @@ def _parse_trojan(
     transport = _get_q(qs, "type", "tcp").lower()
     if transport == "splithttp":
         transport = "xhttp"
-    if transport == "raw":
+    elif transport == "raw":
         transport = "tcp"
-    if transport not in ("tcp", "ws", "grpc", "xhttp", "httpupgrade"):
+    elif transport == "gun":
+        transport = "grpc"
+    valid_tr = {"tcp", "xhttp", "grpc"} if security == "reality" else {"tcp", "ws", "grpc", "xhttp", "httpupgrade"}
+    if transport not in valid_tr:
         return None
 
-    sni = _get_q(qs, "sni") or _get_q(qs, "peer") or _get_q(qs, "host") or host
+    sni = unquote(_get_q(qs, "sni") or _get_q(qs, "peer") or _get_q(qs, "host") or host).strip()
     pbk = _get_q(qs, "pbk")
     if security == "reality":
         if not pbk or not sni or _is_ip_literal(sni):
@@ -390,7 +426,7 @@ def _parse_trojan(
         "alpn": unquote(_get_q(qs, "alpn")),
         "path": unquote(_get_q(qs, "path")),
         "host": unquote(_get_q(qs, "host")),
-        "serviceName": unquote(_get_q(qs, "serviceName")),
+        "serviceName": unquote(_get_q(qs, "serviceName") or _get_q(qs, "service_name")),
         "mode": _get_q(qs, "mode"),
         "allowInsecure": _get_q(qs, "allowInsecure") in ("1", "true")
         or _get_q(qs, "insecure") in ("1", "true"),
@@ -405,9 +441,12 @@ def _parse_trojan(
             transport,
             security,
             sni,
+            pbk,
+            params["sid"],
             params["path"],
             params["serviceName"],
-        ]
+        ],
+        case_sensitive_idx={3, 7, 8, 9, 10},
     )
     wl_heur = _matches_whitelist_sni(sni or params["host"], host, wl_suffixes, wl_excludes)
     return ProxyNode(
@@ -466,7 +505,7 @@ def _parse_vmess(
 
     try:
         aid = int(cfg.get("aid", 0) or 0)
-    except ValueError:
+    except (ValueError, TypeError):
         aid = 0
 
     params = {
@@ -474,7 +513,7 @@ def _parse_vmess(
         "aid": aid,
         "scy": str(cfg.get("scy", "auto") or "auto").strip(),
         "sni": sni,
-        "fp": str(cfg.get("fp", "chrome") or "chrome").strip(),
+        "fp": _normalize_fp(str(cfg.get("fp", "chrome") or "chrome")),
         "alpn": str(cfg.get("alpn", "") or "").strip(),
         "host": ws_host,
         "path": path,
@@ -484,7 +523,10 @@ def _parse_vmess(
         "vmess_raw_dict": cfg,
     }
 
-    fp = _make_fingerprint(["vmess", host, port, uuid, transport, security, sni, path])
+    fp = _make_fingerprint(
+        ["vmess", host, port, uuid, transport, security, sni, path, aid, params["scy"]],
+        case_sensitive_idx={7},
+    )
     wl_heur = _matches_whitelist_sni(sni or ws_host, host, wl_suffixes, wl_excludes)
     return ProxyNode(
         fingerprint=fp,
@@ -506,14 +548,13 @@ def _parse_hysteria2(
     wl_excludes: tuple[str, ...],
 ) -> ProxyNode | None:
     # Handle port ranges like hy2://pass@host:20000-30000/?sni=...
-    # urlsplit fails on non-numeric port ranges, so normalize authority for parsing only
     body = clean_uri.split("://", 1)[1]
-    auth_part, _, rest = body.partition("/")
     query_part = ""
-    if "?" in rest:
-        _, _, query_part = rest.partition("?")
-    elif "?" in auth_part:
-        auth_part, _, query_part = auth_part.partition("?")
+    if "?" in body:
+        before_q, _, query_part = body.partition("?")
+    else:
+        before_q = body
+    auth_part, _, _ = before_q.partition("/")
 
     if "@" not in auth_part:
         return None
@@ -544,7 +585,7 @@ def _parse_hysteria2(
         return None
 
     qs = parse_qs(query_part, keep_blank_values=False)
-    sni = _get_q(qs, "sni") or _get_q(qs, "peer") or host
+    sni = unquote(_get_q(qs, "sni") or _get_q(qs, "peer") or host).strip()
     obfs = _get_q(qs, "obfs").lower()
     obfs_password = unquote(_get_q(qs, "obfs-password"))
 
@@ -560,7 +601,10 @@ def _parse_hysteria2(
         "pinSHA256": _get_q(qs, "pinSHA256"),
     }
 
-    fp = _make_fingerprint(["hysteria2", host, port, auth, sni, obfs])
+    fp = _make_fingerprint(
+        ["hysteria2", host, port, auth, sni, obfs, obfs_password],
+        case_sensitive_idx={3, 6},
+    )
     wl_heur = _matches_whitelist_sni(sni, host, wl_suffixes, wl_excludes)
     return ProxyNode(
         fingerprint=fp,

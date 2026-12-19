@@ -78,7 +78,7 @@ def _make_proxy_session(port: int, timeout_sec: float) -> aiohttp.ClientSession:
     connector = ProxyConnector.from_url(
         f"socks5://127.0.0.1:{port}",
         rdns=True,
-        ssl=False,
+        ssl=True,
     )
     return aiohttp.ClientSession(
         connector=connector,
@@ -218,14 +218,14 @@ async def _probe_base(
                     base_ok = True
                     try:
                         async with session.get(
-                            "http://ip-api.com/json/?fields=status,countryCode,query",
+                            "https://ipwho.is/",
                             timeout=aiohttp.ClientTimeout(total=3.0),
                         ) as geo_resp:
                             if geo_resp.status == 200:
                                 geo = await geo_resp.json(content_type=None)
-                                if geo.get("status") == "success":
-                                    ip = str(geo.get("query", ""))
-                                    loc = str(geo.get("countryCode", "XX")).upper()
+                                if isinstance(geo, dict) and geo.get("success") is True:
+                                    ip = str(geo.get("ip", ""))
+                                    loc = str(geo.get("country_code", "XX")).upper()
                     except Exception:
                         pass
                     if loc == "XX":
@@ -255,7 +255,10 @@ async def _probe_base(
 async def _check_youtube(session: aiohttp.ClientSession) -> tuple[bool, str, float]:
     """Check YouTube reachability, absence of bot-check wall, and body download throughput (KB/s)."""
     try:
-        async with session.get("https://www.youtube.com/watch?v=dQw4w9WgXcQ") as resp:
+        async with session.get(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            headers={"Accept-Encoding": "identity"},
+        ) as resp:
             if resp.status != 200:
                 return False, f"http_{resp.status}", 0.0
             final_url = str(resp.url).lower()
@@ -307,7 +310,7 @@ async def _check_gemini(
     async def _chk_api_geo() -> tuple[bool, str]:
         # Google checks its own IP GeoIP database before validating the API key.
         # Blocked/RU-flagged EU VPS IPs return "User location is not supported for the API use".
-        url = "https://generativelanguage.googleapis.com/v1beta/models?key=AIzaSyDummyKeyForGeoTest000000000000000"
+        url = "https://generativelanguage.googleapis.com/v1beta/models?key=invalid_geo_probe_key"
         try:
             async with session.get(url) as resp:
                 body = (await resp.content.read(2048)).decode("utf-8", errors="ignore").lower()
@@ -386,7 +389,7 @@ async def _check_gemini(
         return True, f"{web_note}+{api_note}"
     # If real /app shell loaded cleanly (200 + WIZ_global_data) and API only had a transient timeout,
     # allow it; login redirects still strictly require api_geo_ok.
-    if web_note == "web_app_ok" and api_note == "api_TimeoutError":
+    if web_note == "web_app_ok" and api_note in ("api_TimeoutError", "api_ServerTimeoutError"):
         return True, "web_app_ok_api_timeout"
     return False, api_note
 
@@ -396,7 +399,7 @@ async def _check_chatgpt(
     country: str,
     ai_blocked: set[str],
 ) -> tuple[bool, str]:
-    if country in ai_blocked:
+    if country in ai_blocked or country == "XX":
         return False, f"geo_{country}"
     try:
         # 1. OpenAI API endpoint reliably distinguishes clean IP (401 JSON) vs geoblock/CF ban (403)
@@ -539,9 +542,10 @@ async def _probe_udp_stun(
         )[0]
 
         loop = asyncio.get_running_loop()
+        local_udp_host = "::1" if ":" in relay_host else "127.0.0.1"
         udp_transport, proto = await loop.create_datagram_endpoint(
             _StunDatagramProtocol,
-            local_addr=("127.0.0.1", 0),
+            local_addr=(local_udp_host, 0),
         )
 
         async def _send_one(target: tuple[str, int]) -> int | None:
@@ -683,21 +687,37 @@ async def _probe_services_for_node(
     async with sem:
         try:
             async with _make_proxy_session(port, timeout_sec) as session:
-                yt_task = asyncio.create_task(_check_youtube(session))
-                gem_task = asyncio.create_task(_check_gemini(session, result.country, ai_blocked))
-                gpt_task = asyncio.create_task(_check_chatgpt(session, result.country, ai_blocked))
-                ig_task = asyncio.create_task(_check_instagram(session))
-                dc_task = asyncio.create_task(_check_discord_ws(session, result.country))
-                tw_task = asyncio.create_task(_check_twitch(session))
-                udp_task = asyncio.create_task(_probe_udp_stun(port))
+                tasks = [
+                    asyncio.create_task(_check_youtube(session)),
+                    asyncio.create_task(_check_gemini(session, result.country, ai_blocked)),
+                    asyncio.create_task(_check_chatgpt(session, result.country, ai_blocked)),
+                    asyncio.create_task(_check_instagram(session)),
+                    asyncio.create_task(_check_discord_ws(session, result.country)),
+                    asyncio.create_task(_check_twitch(session)),
+                    asyncio.create_task(_probe_udp_stun(port)),
+                ]
+                try:
+                    outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+                except BaseException:
+                    for t in tasks:
+                        if not t.done():
+                            t.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+                    raise
 
-                yt_ok, yt_note, yt_kbps = await yt_task
-                gem_ok, gem_note = await gem_task
-                gpt_ok, gpt_note = await gpt_task
-                ig_ok, ig_note = await ig_task
-                dc_ws_ok, dc_ws_note = await dc_task
-                tw_ok, tw_note = await tw_task
-                udp_ok, udp_recv, udp_rtt, udp_note = await udp_task
+                def _unpack(idx: int, default: Any) -> Any:
+                    val = outcomes[idx]
+                    if isinstance(val, BaseException):
+                        return default
+                    return val
+
+                yt_ok, yt_note, yt_kbps = _unpack(0, (False, "probe_err", 0.0))
+                gem_ok, gem_note = _unpack(1, (False, "probe_err"))
+                gpt_ok, gpt_note = _unpack(2, (False, "probe_err"))
+                ig_ok, ig_note = _unpack(3, (False, "probe_err"))
+                dc_ws_ok, dc_ws_note = _unpack(4, (False, "probe_err"))
+                tw_ok, tw_note = _unpack(5, (False, "probe_err"))
+                udp_ok, udp_recv, udp_rtt, udp_note = _unpack(6, (False, 0, 99999, "udp_err"))
 
                 # Discord passes only when BOTH chat WebSocket/API AND voice UDP work
                 dc_ok = dc_ws_ok and udp_ok
@@ -737,21 +757,23 @@ async def _probe_services_for_node(
 def _select_diverse_pool(pool: list[ProxyNode], limit: int) -> list[ProxyNode]:
     """Select up to `limit` nodes while guaranteeing non-VLESS protocols (Hy2/Trojan/VMess) get sampled."""
     if limit <= 0 or len(pool) <= limit:
-        return pool
-    # Reserve up to 15% of slots for non-vless protocols (Hysteria2, Trojan, VMess)
+        return pool[: max(0, limit)]
+    # Reserve up to 15% of slots (capped strictly <= limit // 2) for non-vless protocols
     secondary = [n for n in pool if n.protocol != "vless"]
     primary = [n for n in pool if n.protocol == "vless"]
-    sec_quota = min(len(secondary), max(20, int(limit * 0.15)))
-    prim_quota = limit - sec_quota
+    target_sec = min(limit // 2, max(1, int(limit * 0.15))) if limit >= 2 else 0
+    sec_quota = min(len(secondary), target_sec)
+    prim_quota = max(0, limit - sec_quota)
     chosen = primary[:prim_quota] + secondary[:sec_quota]
     if len(chosen) < limit:
         used = {n.fingerprint for n in chosen}
         for n in pool:
             if n.fingerprint not in used:
                 chosen.append(n)
+                used.add(n.fingerprint)
                 if len(chosen) >= limit:
                     break
-    return chosen
+    return chosen[:limit]
 
 
 async def check_nodes(
@@ -765,11 +787,11 @@ async def check_nodes(
     chk_cfg = settings_cfg.get("checker", {})
     ai_blocked = set(settings_cfg.get("ai_blocked_countries", ["RU", "BY", "CN", "HK", "IR"]))
     ru_payload_bytes = int(chk_cfg.get("ru_payload_bytes", 131072))
-    base_payload_bytes = int(chk_cfg.get("base_payload_bytes", 131072))
+    base_payload_bytes = int(chk_cfg.get("base_payload_bytes", 65536))
 
     # Cap candidates while keeping whitelist and general pools balanced & protocol-diverse
-    max_gen = int(chk_cfg.get("max_candidates_general", 2000))
-    max_wl = int(chk_cfg.get("max_candidates_whitelist", 1200))
+    max_gen = int(chk_cfg.get("max_candidates_general", 1500))
+    max_wl = int(chk_cfg.get("max_candidates_whitelist", 700))
     wl_pool = _select_diverse_pool([n for n in nodes if n.is_whitelist], max_wl)
     gen_pool = _select_diverse_pool([n for n in nodes if not n.is_whitelist], max_gen)
     candidates = wl_pool + gen_pool
@@ -789,7 +811,7 @@ async def check_nodes(
         concurrency=int(chk_cfg.get("tcp_concurrency", 300)),
     )
 
-    batch_size = int(chk_cfg.get("xray_batch_size", 180))
+    batch_size = max(1, int(chk_cfg.get("xray_batch_size", 180)))
     base_port = int(chk_cfg.get("xray_base_port", 20000))
     startup_wait = float(chk_cfg.get("xray_startup_wait_sec", 2.5))
     base_timeout = float(chk_cfg.get("base_timeout_sec", 6.0))
@@ -816,7 +838,7 @@ async def check_nodes(
             if not mapping:
                 continue
 
-            # Stage 2: RU 256KB+2nd-conn anti-TSPU check OR base HTTPS + 64KB sustained check
+            # Stage 2: RU 128KB+2nd-conn anti-TSPU check OR base HTTPS + 64KB sustained check
             base_sem = asyncio.Semaphore(base_concurrency)
 
             async def _run_base(port: int) -> tuple[bool, int, str, str, str]:
@@ -866,12 +888,18 @@ async def check_nodes(
             # Stage 3: service checks on alive nodes while Xray batch is still up
             if batch_alive and not skip_services and not ru_check_mode:
                 sem = asyncio.Semaphore(svc_concurrency)
-                await asyncio.gather(
-                    *(
-                        _probe_services_for_node(res, port, svc_timeout, ai_blocked, sem)
-                        for res, port in batch_alive
-                    )
-                )
+                svc_hard_cap = max(svc_timeout * 2.5, 20.0)
+
+                async def _run_svc(res: CheckResult, port: int) -> None:
+                    try:
+                        await asyncio.wait_for(
+                            _probe_services_for_node(res, port, svc_timeout, ai_blocked, sem),
+                            timeout=svc_hard_cap,
+                        )
+                    except asyncio.TimeoutError:
+                        logger.debug("Service probe hard-timeout on %s", res.node.fingerprint)
+
+                await asyncio.gather(*(_run_svc(res, port) for res, port in batch_alive))
 
     alive_total = sum(1 for r in all_results if r.alive)
     logger.info("Verification complete: %d alive out of %d tested via Xray", alive_total, len(all_results))
