@@ -13,11 +13,15 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from vpn_checker.checker import _select_diverse_pool
+from vpn_checker.checker import (
+    _extract_google_gl_from_sw,
+    _extract_google_gl_from_yt_html,
+    _select_diverse_pool,
+)
 from vpn_checker.exporter import _base_domain, build_happ_auto_json, export_all
 from vpn_checker.models import CheckResult, ProxyNode
 from vpn_checker.parser import extract_uris, parse_uri
-from vpn_checker.xray_manager import _parse_bool
+from vpn_checker.xray_manager import DEFAULT_XRAY_VERSION, _parse_bool, _xray_download_url
 
 
 class ParserTests(unittest.TestCase):
@@ -96,6 +100,19 @@ class ParserTests(unittest.TestCase):
 
 
 class EngineTests(unittest.TestCase):
+    def test_xray_download_url_is_pinned(self) -> None:
+        url, _ = _xray_download_url()
+        self.assertIn(f"/releases/download/{DEFAULT_XRAY_VERSION}/", url)
+        self.assertNotIn("/releases/latest/", url)
+
+    def test_google_gl_extractors(self) -> None:
+        sw_sample = ')]}\'\n\n[["yt.sw.adr",null,[[["en","RU",null,"31.77.158.180"]]]]]'
+        self.assertEqual(_extract_google_gl_from_sw(sw_sample), "RU")
+        sw_sg = ')]}\'\n\n[["yt.sw.adr",null,[[["en","SG",null,"168.138.161.153"]]]]]'
+        self.assertEqual(_extract_google_gl_from_sw(sw_sg), "SG")
+        yt_html = '...{"INNERTUBE_CONTEXT_GL":"NL","HL":"en"}...'
+        self.assertEqual(_extract_google_gl_from_yt_html(yt_html), "NL")
+
     def test_parse_bool(self) -> None:
         self.assertFalse(_parse_bool("false"))
         self.assertFalse(_parse_bool("0"))

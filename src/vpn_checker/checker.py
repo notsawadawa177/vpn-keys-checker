@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import socket
 import struct
 import time
@@ -286,7 +287,10 @@ async def _check_youtube(session: aiohttp.ClientSession) -> tuple[bool, str, flo
             if any(m in body for m in bot_markers):
                 return False, "bot_check", round(kbps, 1)
             if "ytinitialplayerresponse" in body or "youtube" in body:
-                return True, "ok", round(kbps, 1)
+                # Extract GL from the already-fetched chunk as a bonus Google GeoIP cross-check
+                yt_gl = _extract_google_gl_from_yt_html(chunks.decode("utf-8", errors="ignore"))
+                note = f"ok_gl_{yt_gl}" if yt_gl else "ok"
+                return True, note, round(kbps, 1)
             return False, "unexpected_body", round(kbps, 1)
     except Exception as exc:
         return False, type(exc).__name__, 0.0
@@ -298,14 +302,48 @@ GEMINI_CONSENT_COOKIES = {
 }
 
 
+_GOOGLE_SW_GL_RE = re.compile(r'"yt\.sw\.adr"\s*,\s*null\s*,\s*\[\[\["[^"]*"\s*,\s*"([A-Z]{2})"')
+_YOUTUBE_HTML_GL_RE = re.compile(r'"(?:INNERTUBE_CONTEXT_GL|GL)"\s*:\s*"([A-Z]{2})"')
+
+
+def _extract_google_gl_from_sw(text: str) -> str:
+    m = _GOOGLE_SW_GL_RE.search(text or "")
+    return m.group(1).upper() if m else ""
+
+
+def _extract_google_gl_from_yt_html(text: str) -> str:
+    m = _YOUTUBE_HTML_GL_RE.search(text or "")
+    return m.group(1).upper() if m else ""
+
+
+async def _probe_google_gl(session: aiohttp.ClientSession) -> str:
+    """Query Google's own live consumer GeoIP via YouTube's tiny (~3 KB) sw.js_data endpoint.
+
+    Catches foreign VPS IPs (SE/NL/DE/US on Cloudflare) that Google's consumer accounts
+    (Gemini, Antigravity, YouTube) actually classify as Russia/blocked.
+    """
+    try:
+        async with session.get(
+            "https://www.youtube.com/sw.js_data",
+            headers={"Accept-Encoding": "identity"},
+            timeout=aiohttp.ClientTimeout(total=4.0, connect=3.0),
+        ) as resp:
+            if resp.status != 200:
+                return ""
+            text = (await resp.content.read(8192)).decode("utf-8", errors="ignore")
+            return _extract_google_gl_from_sw(text)
+    except Exception:
+        return ""
+
+
 async def _check_gemini(
     session: aiohttp.ClientSession,
     country: str,
     ai_blocked: set[str],
-) -> tuple[bool, str]:
-    """Dual Gemini verification: Google authoritative GeoIP API + real /app web shell."""
+) -> tuple[bool, str, str]:
+    """Triple Gemini check: Google consumer GeoIP (sw.js_data) + API GeoIP + real /app web shell."""
     if country in ai_blocked or country == "XX":
-        return False, f"geo_{country}"
+        return False, f"geo_{country}", ""
 
     async def _chk_api_geo() -> tuple[bool, str]:
         # Google checks its own IP GeoIP database before validating the API key.
@@ -376,22 +414,31 @@ async def _check_gemini(
         except Exception as exc:
             return False, f"web_{type(exc).__name__}"
 
-    (api_ok, api_note), (web_ok, web_note) = await asyncio.gather(
+    (api_ok, api_note), (web_ok, web_note), google_gl = await asyncio.gather(
         _chk_api_geo(),
         _chk_web_app(),
+        _probe_google_gl(session),
     )
+    # Hard veto if Google's OWN consumer GeoIP classifies this exit IP as blocked (e.g. RU!)
+    if google_gl and google_gl in ai_blocked:
+        return False, f"google_gl_{google_gl}", google_gl
     # Hard veto if Google API explicitly reports geoblock / 403 / 429
     if api_note in ("google_geo_blocked",) or api_note.startswith("api_http_"):
-        return False, api_note
+        return False, api_note, google_gl
     if not web_ok:
-        return False, web_note
+        return False, web_note, google_gl
     if api_ok:
-        return True, f"{web_note}+{api_note}"
+        return True, f"{web_note}+{api_note}" + (f"+gl_{google_gl}" if google_gl else ""), google_gl
     # If real /app shell loaded cleanly (200 + WIZ_global_data) and API only had a transient timeout,
-    # allow it; login redirects still strictly require api_geo_ok.
-    if web_note == "web_app_ok" and api_note in ("api_TimeoutError", "api_ServerTimeoutError"):
-        return True, "web_app_ok_api_timeout"
-    return False, api_note
+    # allow it only when Google consumer GeoIP is verified non-blocked.
+    if (
+        web_note == "web_app_ok"
+        and api_note in ("api_TimeoutError", "api_ServerTimeoutError")
+        and google_gl
+        and google_gl not in ai_blocked
+    ):
+        return True, f"web_app_ok_gl_{google_gl}", google_gl
+    return False, api_note, google_gl
 
 
 async def _check_chatgpt(
@@ -712,12 +759,20 @@ async def _probe_services_for_node(
                     return val
 
                 yt_ok, yt_note, yt_kbps = _unpack(0, (False, "probe_err", 0.0))
-                gem_ok, gem_note = _unpack(1, (False, "probe_err"))
+                gem_ok, gem_note, google_gl = _unpack(1, (False, "probe_err", ""))
                 gpt_ok, gpt_note = _unpack(2, (False, "probe_err"))
                 ig_ok, ig_note = _unpack(3, (False, "probe_err"))
                 dc_ws_ok, dc_ws_note = _unpack(4, (False, "probe_err"))
                 tw_ok, tw_note = _unpack(5, (False, "probe_err"))
                 udp_ok, udp_recv, udp_rtt, udp_note = _unpack(6, (False, 0, 99999, "udp_err"))
+
+                # Cross-check Google GL extracted from YouTube watch HTML as well
+                if not google_gl and yt_note.startswith("ok_gl_"):
+                    google_gl = yt_note[-2:].upper()
+                if gem_ok and google_gl and google_gl in ai_blocked:
+                    gem_ok = False
+                    gem_note = f"google_gl_{google_gl}"
+                result.google_gl = google_gl
 
                 # Discord passes only when BOTH chat WebSocket/API AND voice UDP work
                 dc_ok = dc_ws_ok and udp_ok

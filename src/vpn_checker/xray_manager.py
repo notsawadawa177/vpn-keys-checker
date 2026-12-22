@@ -20,6 +20,9 @@ from .models import ProxyNode
 logger = logging.getLogger(__name__)
 
 MAX_XRAY_BINARY_BYTES = 120 * 1024 * 1024  # 120 MB zip-bomb guard
+# Pin to last verified release supporting legacy settings.vnext (Xray 26.12.22 removed it,
+# dropping all VLESS outbounds and risking incompatibility with older Happ clients).
+DEFAULT_XRAY_VERSION = "v26.11.9"
 
 
 def _parse_bool(value: Any) -> bool:
@@ -71,7 +74,8 @@ def _xray_download_url() -> tuple[str, str]:
         exe = "xray"
     else:
         raise RuntimeError(f"Unsupported OS for Xray-core auto-download: {system}/{machine}")
-    url = f"https://github.com/XTLS/Xray-core/releases/latest/download/{asset}"
+    version = os.environ.get("XRAY_VERSION", DEFAULT_XRAY_VERSION).strip() or DEFAULT_XRAY_VERSION
+    url = f"https://github.com/XTLS/Xray-core/releases/download/{version}/{asset}"
     return url, exe
 
 
@@ -417,6 +421,14 @@ async def filter_valid_xray_nodes(
         return left + right
 
     valid_nodes = await _isolate([n for n, _ in mapping])
+    dropped = len(mapping) - len(valid_nodes)
+    if len(mapping) >= 10 and dropped > len(mapping) * 0.5:
+        logger.warning(
+            "Xray config test dropped %d/%d nodes (%.0f%%)! Check Xray-core schema compatibility.",
+            dropped,
+            len(mapping),
+            (dropped / len(mapping)) * 100.0,
+        )
     return build_batch_config(valid_nodes, base_port)
 
 

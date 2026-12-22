@@ -119,6 +119,7 @@ class CheckResult:
     latency_ms: int = 99999
     exit_ip: str = ""
     country: str = "XX"  # ISO-3166 alpha-2 from real exit IP
+    google_gl: str = ""  # Google consumer GeoIP country code (from YouTube sw.js_data / GL)
     services: dict[str, bool] = field(default_factory=dict)
     service_notes: dict[str, str] = field(default_factory=dict)
     youtube_kbps: float = 0.0
