@@ -1,0 +1,7 @@
+#profile-title: base64:RnJlZUdhdGUg4oCiIPCfh6vwn4euINCk0LjQvdC70Y/QvdC00LjRjw==
+#profile-update-interval: 1
+#subscription-userinfo: upload=0; download=0; total=0; expire=0
+#announce: base64:VlBOINC40Lcg0LTQvtGB0YLRg9C/0L3Ri9GFINC40YHRgtC+0YfQvdC40LrQvtCyISB8IEBtaW5lbGFjcyAtINCe0L0g0YLQsNC60L7QuSDQvtC00LjQvSE=
+#support-url: https://t.me/minelacs
+#profile-web-page-url: https://t.me/minelacs
+vless://2fdf0aa3-2133-471b-a20e-c1abcf3fee74@5da348t.fi21.h1clayd.shop:443?encryption=none&security=reality&type=tcp&sni=5da348t.fi21.h1clayd.shop&fp=firefox&pbk=YTIQithMLctGvyJ_jWKFwogPPLql_i0Sp9eD5-wlRnA&sid=25df9556b53873fd&flow=xtls-rprx-vision#%F0%9F%87%AB%F0%9F%87%AE%20FI%20%E2%80%A2%20Reality%20%E2%80%A2%20YT%20GPT%20IG%20DC%20TW

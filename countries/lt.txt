@@ -1,0 +1,7 @@
+#profile-title: base64:RnJlZUdhdGUg4oCiIPCfh7Hwn4e5INCb0LjRgtCy0LA=
+#profile-update-interval: 1
+#subscription-userinfo: upload=0; download=0; total=0; expire=0
+#announce: base64:VlBOINC40Lcg0LTQvtGB0YLRg9C/0L3Ri9GFINC40YHRgtC+0YfQvdC40LrQvtCyISB8IEBtaW5lbGFjcyAtINCe0L0g0YLQsNC60L7QuSDQvtC00LjQvSE=
+#support-url: https://t.me/minelacs
+#profile-web-page-url: https://t.me/minelacs
+vless://d96d4e3a-a2ff-4f63-979e-632b79d16fcb@157.22.192.234:443?encryption=none&security=reality&type=tcp&sni=www.lamoda.ru&fp=chrome&pbk=0QKHNeUlTml7kO4c7nGYQTs8za2_lG1S4m3aRcR0yWg&sid=14b06766e0c1d3b2&flow=xtls-rprx-vision#%F0%9F%87%B1%F0%9F%87%B9%20LT%20%E2%80%A2%20Reality%20%E2%80%A2%20YT%20GPT%20IG%20DC%20TW
