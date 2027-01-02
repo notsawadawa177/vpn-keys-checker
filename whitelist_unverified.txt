@@ -1,0 +1,11 @@
+#profile-title: base64:RnJlZUdhdGUg4oCiIFdMINCg0LXQt9C10YDQsg==
+#profile-update-interval: 1
+#subscription-userinfo: upload=0; download=0; total=0; expire=0
+#announce: base64:VlBOINC40Lcg0LTQvtGB0YLRg9C/0L3Ri9GFINC40YHRgtC+0YfQvdC40LrQvtCyISB8IEBtaW5lbGFjcyAtINCe0L0g0YLQsNC60L7QuSDQvtC00LjQvSE=
+#support-url: https://t.me/minelacs
+#profile-web-page-url: https://t.me/minelacs
+vless://188f83ee-2c07-410e-b4fa-186cd4e85c19@37.228.117.66:443?encryption=none&security=reality&type=tcp&sni=city-notes.ru&fp=chrome&pbk=ElHk6nPKYHoqOKpCjhat3QemQQj-0M1fkPkqlvhd8yE&sid=0ce2fa2646efd228&flow=xtls-rprx-vision#%5BWL-%D0%A0%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%5D%20Reality%20%E2%80%A2%20city-notes.ru
+vless://188f83ee-2c07-410e-b4fa-186cd4e85c19@188.68.220.238:443?encryption=none&security=reality&type=tcp&sni=tea-notes.online&fp=ios&pbk=7geNrt8zrhhuHpHU2pXrOUxO9Ru3K_XAWBkW4doP1Do&sid=9b4763fb945788d6&flow=xtls-rprx-vision#%5BWL-%D0%A0%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%5D%20Reality%20%E2%80%A2%20tea-notes.online
+vless://4eba17f1-9a42-43f8-add5-ee2691524131@150.251.142.80:24443?encryption=none&security=reality&type=tcp&sni=cdn.onecloudstream.com&fp=firefox&pbk=mdU4ieHxAbVj_4zHCvd6GmhC6hVC013GimCkODkY2DU&sid=630ef6ed156efe69&flow=xtls-rprx-vision#%5BWL-%D0%A0%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%5D%20Reality%20%E2%80%A2%20cdn.onecloudstream.com
+vless://edb50d20-2d3e-4c1e-8a75-a17168a89aa5@145.223.68.58:443?encryption=none&security=reality&type=tcp&sni=www.cloudflare.com&fp=chrome&pbk=qc2DcqT9zPPZr6ePZ7ukxACWrYhRNIBjDIjCK7veyQg&sid=a44ff7d2e80213c2&flow=xtls-rprx-vision#%5BWL-%D0%A0%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%5D%20Reality%20%E2%80%A2%20www.cloudflare.com
+vless://25ccf835-ec63-4032-9426-4a97ad7904c6@168.138.194.15:443?encryption=none&security=reality&type=tcp&sni=www.microsoft.com&fp=firefox&pbk=XNpXOMmP2PwEY_Mw8ATpMg8MoLtMMzXUa33epDX_hVs&sid=58e39922&flow=xtls-rprx-vision#%5BWL-%D0%A0%D0%B5%D0%B7%D0%B5%D1%80%D0%B2%5D%20Reality%20%E2%80%A2%20www.microsoft.com

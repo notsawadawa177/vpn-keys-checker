@@ -1,0 +1,10 @@
+#profile-title: base64:RnJlZUdhdGUg4oCiIPCfh6jwn4etINCo0LLQtdC50YbQsNGA0LjRjw==
+#profile-update-interval: 1
+#subscription-userinfo: upload=0; download=0; total=0; expire=0
+#announce: base64:VlBOINC40Lcg0LTQvtGB0YLRg9C/0L3Ri9GFINC40YHRgtC+0YfQvdC40LrQvtCyISB8IEBtaW5lbGFjcyAtINCe0L0g0YLQsNC60L7QuSDQvtC00LjQvSE=
+#support-url: https://t.me/minelacs
+#profile-web-page-url: https://t.me/minelacs
+vless://652c1a22-1b2a-42f0-8b01-16de5ca99da3@178.83.209.16:52014?encryption=none&security=reality&type=tcp&sni=cloudflare.com&fp=firefox&pbk=JUkCK2CiHZ92Em3r49FEwQ8HXflDOnPXYWnrSmDG22s&sid=d4b7e8c1a9f2b3e5&flow=xtls-rprx-vision#%F0%9F%87%A8%F0%9F%87%AD%20CH%20%E2%80%A2%20Reality%20%E2%80%A2%20ALL
+vless://d685033d-1bc9-443a-ba10-e4b1ce9c3bd0@178.251.204.22:8443?encryption=none&security=reality&type=tcp&sni=i.s-microsoft.com&fp=chrome&pbk=qTD5n8GkCYcA1bk4iUfstQvpIQKmfkGQB5o5Aq5RDD4&sid=a301b593&spx=/1e9c9ad108120f0#%F0%9F%87%A8%F0%9F%87%AD%20CH%20%E2%80%A2%20Reality%20%E2%80%A2%20ALL
+vless://652c1a22-1b2a-42f0-8b01-16de5ca99da3@178.83.209.61:52014?encryption=none&security=reality&type=tcp&sni=cloudflare.com&fp=chrome&pbk=JUkCK2CiHZ92Em3r49FEwQ8HXflDOnPXYWnrSmDG22s&sid=d4b7e8c1a9f2b3e5&flow=xtls-rprx-vision#%F0%9F%87%A8%F0%9F%87%AD%20CH%20%E2%80%A2%20Reality%20%E2%80%A2%20YT%20GPT%20IG%20DC%20TW
+vless://56e54eb8-ca02-4928-8b61-9cf0b0ba702b@7150e0t.ch5.tidalnest.shop:443?encryption=none&security=reality&type=tcp&sni=7150e0t.ch5.tidalnest.shop&fp=firefox&pbk=ZSMMgB3CxEn8WDENV85KCiRD_NTAvaMzrwIQ4BDgbnA&sid=90e428e5b31ae689&spx=/&flow=xtls-rprx-vision#%F0%9F%87%A8%F0%9F%87%AD%20CH%20%E2%80%A2%20Reality%20%E2%80%A2%20YT%20GPT%20IG%20DC%20TW

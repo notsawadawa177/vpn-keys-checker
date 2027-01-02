@@ -1,0 +1,15 @@
+#profile-title: base64:RnJlZUdhdGUg4oCiIPCfh7Xwn4exINCf0L7Qu9GM0YjQsA==
+#profile-update-interval: 1
+#subscription-userinfo: upload=0; download=0; total=0; expire=0
+#announce: base64:VlBOINC40Lcg0LTQvtGB0YLRg9C/0L3Ri9GFINC40YHRgtC+0YfQvdC40LrQvtCyISB8IEBtaW5lbGFjcyAtINCe0L0g0YLQsNC60L7QuSDQvtC00LjQvSE=
+#support-url: https://t.me/minelacs
+#profile-web-page-url: https://t.me/minelacs
+vless://ec25f1e3-9a28-4222-ab0e-1f2d8ac8d426@178.20.46.61:2053?encryption=none&security=reality&type=tcp&sni=spbu.ru&fp=qq&pbk=e-PWE_TTSNjorZpA48yifjGLdzNnlo04IVDOzVHKNnQ&sid=be6f7f3b9e3a816c&flow=xtls-rprx-vision#%F0%9F%87%B5%F0%9F%87%B1%20PL%20%E2%80%A2%20Reality%20%E2%80%A2%20ALL
+vless://54cef308-794d-45b7-9886-09ec046dc5bb@191.217.251.59:4443?encryption=none&security=reality&type=tcp&sni=pl2.alif-proxy.ru&fp=firefox&pbk=4dXR0TNyyg_4nLJBcnP9htCBAYO0LwVRaZICzBdAgg8&sid=112b9fe2d0fd5089&flow=xtls-rprx-vision#%F0%9F%87%B5%F0%9F%87%B1%20PL%20%E2%80%A2%20Reality%20%E2%80%A2%20YT%20GPT%20IG%20DC%20TW
+vless://62850eab-7d07-4bba-a589-59a2007d67c9@179.253.95.225:8443?encryption=none&security=reality&type=tcp&sni=ligastavok.ru&fp=firefox&pbk=kDEc42JBZxig3BrLD3V1ofs3oJZk15-ANWN-rM0JW10&sid=f28145401b4f633a&flow=xtls-rprx-vision#%F0%9F%87%B5%F0%9F%87%B1%20PL%20%E2%80%A2%20Reality%20%E2%80%A2%20YT%20GPT%20IG%20DC%20TW
+hysteria2://poland_hysteria2_fastlane_h2qwodv2k%3ADzESF9Pc8PCnZY7xrmMGD54DFuuzsL2B@147.45.126.96:1935?sni=pld1.h.fastlanehosting.ru#%F0%9F%87%B5%F0%9F%87%B1%20PL%20%E2%80%A2%20Hy2%20%E2%80%A2%20YT%20GPT%20IG%20DC%20TW
+vless://97095dcd-28c1-40c6-be6f-aa1679119586@82.41.188.67:443?encryption=none&security=reality&type=tcp&sni=9adc8ft.pl14.hopnode.icu&fp=chrome&pbk=N4reaIrvthnhHKlvFBOOzwmGl9nUVG-TKbaINVlKWXc&sid=a617e095283c19d1#%F0%9F%87%B5%F0%9F%87%B1%20PL%20%E2%80%A2%20Reality%20%E2%80%A2%20YT%20GPT%20IG%20DC%20TW
+vless://b6f58039-8538-48b1-ba0a-d1a9d535d3a3@146.59.83.117:443?encryption=none&security=reality&type=tcp&sni=www.cloudflare.com&fp=firefox&pbk=I-GjSqEth-kfU_GqsnsKG51ZmnzGJL8-6ix2HMYmpAg&sid=b36c088eb2&flow=xtls-rprx-vision#%F0%9F%87%B5%F0%9F%87%B1%20PL%20%E2%80%A2%20Reality%20%E2%80%A2%20ALL
+vless://07f8eee3-d263-44e0-86eb-146617ea25e7@150.241.87.52:443?encryption=none&security=reality&type=tcp&sni=pl.galacticworld.online&fp=chrome&pbk=GBO_paFyK9FihgPMH8r_vHa4IKMkSGfvAQ2fhPK_1H4&flow=xtls-rprx-vision#%F0%9F%87%B5%F0%9F%87%B1%20PL%20%E2%80%A2%20Reality%20%E2%80%A2%20YT%20GPT%20IG%20DC%20TW
+vless://a5073f2f-980e-4692-9228-2a9b9612641a@45.198.0.90:9443?encryption=none&security=reality&type=tcp&sni=sirnichki.online&fp=firefox&pbk=WQhZMnljsxHuDLtQARxRT3PfjeUWeyGagb3iNpaEF0g&sid=5df35bd583ca9bb0&flow=xtls-rprx-vision#%F0%9F%87%B5%F0%9F%87%B1%20PL%20%E2%80%A2%20Reality%20%E2%80%A2%20YT%20GPT%20IG%20DC%20TW
+vless://a5073f2f-980e-4692-9228-2a9b9612641a@135.126.114.57:10443?encryption=none&security=reality&type=xhttp&sni=sirnichki.online&fp=firefox&pbk=WQhZMnljsxHuDLtQARxRT3PfjeUWeyGagb3iNpaEF0g&sid=5df35bd583ca9bb0&path=/5c38d3715a329fcb&mode=auto#%F0%9F%87%B5%F0%9F%87%B1%20PL%20%E2%80%A2%20XHTTP-Reality%20%E2%80%A2%20ALL

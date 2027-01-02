@@ -1,0 +1,8 @@
+#profile-title: base64:RnJlZUdhdGUg4oCiIPCfh7jwn4esINCh0LjQvdCz0LDQv9GD0YA=
+#profile-update-interval: 1
+#subscription-userinfo: upload=0; download=0; total=0; expire=0
+#announce: base64:VlBOINC40Lcg0LTQvtGB0YLRg9C/0L3Ri9GFINC40YHRgtC+0YfQvdC40LrQvtCyISB8IEBtaW5lbGFjcyAtINCe0L0g0YLQsNC60L7QuSDQvtC00LjQvSE=
+#support-url: https://t.me/minelacs
+#profile-web-page-url: https://t.me/minelacs
+vless://ea4aec36-df85-4369-b8f1-1d8da83ab1c7@163.128.98.104:443?encryption=none&security=reality&type=tcp&sni=www.apple.com&fp=chrome&pbk=fWP9KP0Wscz-lyLv3xq36KCSM6vdVtvG2zWu66wHZVs&sid=147ee475565ba91c&flow=xtls-rprx-vision#%F0%9F%87%B8%F0%9F%87%AC%20SG%20%E2%80%A2%20Reality%20%E2%80%A2%20ALL
+vless://34e9c1d1-46ff-4561-bb56-4eafa8d3f195@46.250.231.137:443?encryption=none&security=reality&type=tcp&sni=www.ubuntu.com&fp=chrome&pbk=nR5wnQRneBv-NV-NlHhbpbHFdn6JMMQvRXHJLoHk0DE&sid=d073dd2e8fded097&flow=xtls-rprx-vision#%F0%9F%87%B8%F0%9F%87%AC%20SG%20%E2%80%A2%20Reality%20%E2%80%A2%20ALL
